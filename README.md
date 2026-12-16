@@ -9,9 +9,10 @@
 Native RevenueCat integration for Godot Engine with full support for iOS and Android.
 
 > **Fork of [godot-x/revenuecat](https://github.com/godot-x/revenuecat) 2.6.0.** On iOS, the customer info
-> dictionaries also carry the player's non-subscription purchase history (`transactions`), RevenueCat's server
-> time (`request_date`) and the storefront (`storefront`), so a game can deliver a purchase that completed after
-> its sheet closed (Ask to Buy, an app killed mid-purchase) and restore products that have no entitlement.
+> dictionaries also carry the player's non-subscription purchase history (`transactions`, each marked sandbox or
+> production), RevenueCat's server time (`request_date`) and the storefront (`storefront`), so a game can deliver
+> a purchase that completed after its sheet closed (Ask to Buy, an app killed mid-purchase), restore products that
+> have no entitlement, and ignore TestFlight purchases in an App Store install.
 > Releases are tagged `2.6.0-ks.N`.
 
 ## Table of Contents
@@ -299,7 +300,7 @@ func _on_customer_info_changed(data: Dictionary):
 |-----|------|-------|
 | `active_entitlements` | `int` | Count of active entitlements, `0` if there are none |
 | `active_ids` | `PackedStringArray` | The active entitlements' identifiers, `[]` if there are none |
-| `transactions` | `Array[Dictionary]` | iOS only (this fork): every non-subscription purchase (consumable, non-consumable, non-renewing), each `{product_id: String, transaction_id: String, purchase_date: int}`. `transaction_id` is the store's id, the same one `purchase_result` reports; `purchase_date` is unix seconds |
+| `transactions` | `Array[Dictionary]` | iOS only (this fork): every non-subscription purchase (consumable, non-consumable, non-renewing), each `{product_id: String, transaction_id: String, purchase_date: int, is_sandbox: bool}`. `transaction_id` is the store's id, the same one `purchase_result` reports; `purchase_date` is unix seconds; `is_sandbox` is true for a sandbox purchase (TestFlight, Xcode), which a production install may still see in the same customer's history |
 | `request_date` | `int` | iOS only (this fork): RevenueCat's server time for this record, unix seconds (`0` without a record) |
 | `storefront` | `String` | iOS only (this fork): the App Store storefront, ISO 3166-1 alpha-3 (`""` until StoreKit reports it) |
 

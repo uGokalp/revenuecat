@@ -18,7 +18,8 @@ static Dictionary godotx_customer_info_dict(RCCustomerInfo *info) {
     }
     d["active_ids"] = ids;
     // Every consumable, non-consumable and non-renewing purchase, with the store's own transaction id
-    // (the one purchase_result reports) and its purchase date in unix seconds.
+    // (the one purchase_result reports), its purchase date in unix seconds and whether it was a sandbox
+    // (TestFlight, Xcode) purchase.
     Array transactions;
     if (info) {
         for (RCNonSubscriptionTransaction *tx in info.nonSubscriptions) {
@@ -26,6 +27,7 @@ static Dictionary godotx_customer_info_dict(RCCustomerInfo *info) {
             t["product_id"] = String::utf8(tx.productIdentifier.UTF8String);
             t["transaction_id"] = String::utf8(tx.storeTransactionIdentifier.UTF8String);
             t["purchase_date"] = (int64_t)tx.purchaseDate.timeIntervalSince1970;
+            t["is_sandbox"] = (bool)tx.isSandbox;
             transactions.append(t);
         }
     }
