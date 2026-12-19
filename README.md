@@ -51,8 +51,8 @@ Pins live in [`versions.env`](versions.env). `make check-versions` fails when Ma
 |-----------|---------|
 | Plugin | 2.7.0 |
 | Godot | 4.8-stable |
-| RevenueCat iOS SDK | 5.81.1 |
-| RevenueCat Android SDK | 10.14.1 |
+| RevenueCat iOS SDK | 5.114.0 |
+| RevenueCat Android SDK | 11.10.1 |
 | Kotlin | 2.4.10 |
 | Min iOS | 15.0 |
 | Min Android SDK | 24 (Android 7.0) |

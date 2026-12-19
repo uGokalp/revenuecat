@@ -28,10 +28,13 @@ end
 
 versions = read_versions
 revenuecat_ios = versions.fetch('REVENUECAT_IOS_VERSION')
+# CocoaPods trunk stopped publishing after 5.99.2. The GitHub tag still ships
+# RevenueCat.podspec and RevenueCatUI.podspec for the pinned version.
+revenuecat_git = 'https://github.com/RevenueCat/purchases-ios.git'
 
 target 'GodotxRevenueCat' do
- pod 'RevenueCat', revenuecat_ios
- pod 'RevenueCatUI', revenuecat_ios
+ pod 'RevenueCat', :git => revenuecat_git, :tag => revenuecat_ios
+ pod 'RevenueCatUI', :git => revenuecat_git, :tag => revenuecat_ios
 end
 
 post_install do |installer|
