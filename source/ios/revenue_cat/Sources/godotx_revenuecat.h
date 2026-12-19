@@ -34,4 +34,7 @@ public:
     ~GodotxRevenueCat();
 };
 
+typedef void (*GodotxRevenueCatPaywallPresenter)(const char *offering_id);
+void godotx_revenuecat_set_paywall_presenter(GodotxRevenueCatPaywallPresenter presenter);
+
 #endif

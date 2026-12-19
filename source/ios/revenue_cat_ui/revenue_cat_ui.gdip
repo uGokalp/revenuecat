@@ -1,0 +1,21 @@
+[config]
+name="GodotxRevenueCatUI"
+binary="GodotxRevenueCatUI.xcframework"
+
+initialization="initialize_godotx_revenuecat_ui_module"
+deinitialization="uninitialize_godotx_revenuecat_ui_module"
+
+[dependencies]
+linked=[]
+embedded=[
+    "RevenueCatUI.xcframework"
+]
+system=["Foundation.framework", "UIKit.framework", "StoreKit.framework"]
+
+capabilities=[]
+
+files=[]
+
+linker_flags=[
+    "-ObjC",
+]

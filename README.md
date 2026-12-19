@@ -39,7 +39,7 @@ This project provides a native RevenueCat plugin for Godot, built as a fully int
 - 💰 **Purchases & Subscriptions** – Easily handle consumables, non‑consumables, and subscription products
 - 🧩 **Entitlements & Customer Info** – Query whether a user is premium and access entitlement statuses
 - 📦 **Offerings & Products** – Retrieve RevenueCat products dynamically and build custom paywalls
-- 🧱 **Native Paywall UI** – Show RevenueCat UI using `present_paywall` (iOS + Android)
+- 🧱 **Native Paywall UI** – Optional second plugin. `present_paywall` fails closed unless the UI plugin is enabled
 - 🔑 **User Authentication** – Login, logout, restore purchases and support cross‑platform accounts
 
 ### Version Information
@@ -51,7 +51,9 @@ Pins live in [`versions.env`](versions.env). `make check-versions` fails when Ma
 | Plugin | 2.7.0 |
 | Godot | 4.8-stable |
 | RevenueCat iOS SDK | 5.114.0 |
+| RevenueCat iOS UI SDK | 5.114.0 |
 | RevenueCat Android SDK | 11.10.1 |
+| RevenueCat Android UI SDK | 11.10.1 |
 | Kotlin | 2.4.10 |
 | Min iOS | 15.0 |
 | Min Android SDK | 24 (Android 7.0) |
@@ -382,8 +384,10 @@ By default, R8 minification is **disabled** in release builds. If you want to en
 ```bash
 make setup               # Downloads SDKs & prepares build
 make build-all           # Builds everything
-make build-apple         # Build only iOS
-make build-android       # Build only Android
+make build-apple         # Build only iOS core
+make build-apple-ui      # Build optional iOS paywall UI
+make build-android       # Build only Android core
+make build-android-ui    # Build optional Android paywall UI
 make clean               # Full cleanup
 ```
 
@@ -399,8 +403,10 @@ revenuecat/
 │   ├── ios/
 │   └── android/
 │
-├── ios/plugins/                  # Built output (.xcframework)
-├── android/                      # Built output (.aar)
+├── ios/plugins/revenue_cat/      # Core iOS plugin, embeds RevenueCat only
+├── ios/plugins/revenue_cat_ui/   # Optional native paywall UI plugin
+├── android/revenue_cat/          # Core Android plugin
+├── android/revenue_cat_ui/       # Optional native paywall UI plugin
 └── scenes/Main.tscn              # Test scene
 ```
 
@@ -420,7 +426,7 @@ revenuecat/
 | `logout()` | Anonymous reset |
 | `is_subscriber()` | Fetches CustomerInfo with the SDK cache-or-fetch policy and emits `subscriber` |
 | `has_entitlement(id)` | Returns `entitlements[id].isActive` from cached CustomerInfo. If the plugin cache is empty it reads the SDK cache when one exists and starts `getCustomerInfo` without blocking |
-| `present_paywall(offering)` | Shows native UI |
+| `present_paywall(offering)` | Shows native UI when the optional UI plugin is enabled; otherwise emits `paywall_result` with `reason=ui_plugin_absent` |
 | `check_entitlement(id)` | Checks entitlement |
 | `restore_purchases` | Retrieves purchases |
 | `show_manage_subscriptions()` | Opens the store manage-subscriptions sheet |

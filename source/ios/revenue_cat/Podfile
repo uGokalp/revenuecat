@@ -34,7 +34,6 @@ revenuecat_git = 'https://github.com/RevenueCat/purchases-ios.git'
 
 target 'GodotxRevenueCat' do
  pod 'RevenueCat', :git => revenuecat_git, :tag => revenuecat_ios
- pod 'RevenueCatUI', :git => revenuecat_git, :tag => revenuecat_ios
 end
 
 post_install do |installer|

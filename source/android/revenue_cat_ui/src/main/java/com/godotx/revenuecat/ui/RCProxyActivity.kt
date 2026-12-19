@@ -1,4 +1,4 @@
-package com.godotx.revenuecat
+package com.godotx.revenuecat.ui
 
 import android.content.Intent
 import android.os.Bundle

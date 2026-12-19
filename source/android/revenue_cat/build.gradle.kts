@@ -54,8 +54,6 @@ android {
 dependencies {
     compileOnly("org.godotengine:godot:$godotMavenVersion")
 
-    // RevenueCat
+    // RevenueCat core only. Native paywall UI lives in revenue_cat_ui.
     implementation("com.revenuecat.purchases:purchases:$revenueCatAndroidVersion")
-    implementation("com.revenuecat.purchases:purchases-ui:$revenueCatAndroidVersion")
-    implementation("androidx.appcompat:appcompat:1.7.1")
 }

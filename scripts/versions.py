@@ -22,7 +22,9 @@ REQUIRED_KEYS = (
     "GODOT_MAVEN_VERSION",
     "GODOT_PROJECT_FEATURE",
     "REVENUECAT_IOS_VERSION",
+    "REVENUECAT_IOS_UI_VERSION",
     "REVENUECAT_ANDROID_VERSION",
+    "REVENUECAT_ANDROID_UI_VERSION",
     "KOTLIN_VERSION",
 )
 
@@ -70,6 +72,14 @@ def check() -> int:
         fail(errors, "Podfile does not read versions.env")
     if re.search(r"pod 'RevenueCat',\s*'[0-9]", podfile):
         fail(errors, "Podfile still hardcodes the RevenueCat iOS version")
+    if re.search(r"pod 'RevenueCatUI'", podfile):
+        fail(errors, "core Podfile still depends on RevenueCatUI")
+
+    ui_podfile = read(ROOT / "source" / "ios" / "revenue_cat_ui" / "Podfile")
+    if "versions.env" not in ui_podfile:
+        fail(errors, "UI Podfile does not read versions.env")
+    if "REVENUECAT_IOS_UI_VERSION" not in ui_podfile:
+        fail(errors, "UI Podfile does not use REVENUECAT_IOS_UI_VERSION from versions.env")
 
     gradle = read(ROOT / "source" / "android" / "revenue_cat" / "build.gradle.kts")
     if "versions.env" not in gradle:
@@ -83,6 +93,21 @@ def check() -> int:
         )
     if "revenueCatAndroidVersion" not in gradle:
         fail(errors, "build.gradle.kts does not use REVENUECAT_ANDROID_VERSION from versions.env")
+    if "purchases-ui" in gradle:
+        fail(errors, "core build.gradle.kts still depends on purchases-ui")
+
+    ui_gradle = read(ROOT / "source" / "android" / "revenue_cat_ui" / "build.gradle.kts")
+    if "versions.env" not in ui_gradle:
+        fail(errors, "UI build.gradle.kts does not read versions.env")
+    ui_kotlin_pin = re.search(r'org.jetbrains.kotlin.android"\) version "([^"]+)"', ui_gradle)
+    if not ui_kotlin_pin or ui_kotlin_pin.group(1) != versions["KOTLIN_VERSION"]:
+        fail(
+            errors,
+            "UI build.gradle.kts Kotlin "
+            f"{ui_kotlin_pin.group(1) if ui_kotlin_pin else '<missing>'} != {versions['KOTLIN_VERSION']}",
+        )
+    if "revenueCatAndroidUiVersion" not in ui_gradle:
+        fail(errors, "UI build.gradle.kts does not use REVENUECAT_ANDROID_UI_VERSION from versions.env")
 
     plugin_cfg = read(ROOT / "addons" / "godotx_revenue_cat" / "plugin.cfg")
     match = re.search(r'^version="([^"]+)"', plugin_cfg, re.M)
@@ -108,7 +133,9 @@ def check() -> int:
     expected_rows = {
         "Godot": versions["GODOT_VERSION"],
         "RevenueCat iOS SDK": versions["REVENUECAT_IOS_VERSION"],
+        "RevenueCat iOS UI SDK": versions["REVENUECAT_IOS_UI_VERSION"],
         "RevenueCat Android SDK": versions["REVENUECAT_ANDROID_VERSION"],
+        "RevenueCat Android UI SDK": versions["REVENUECAT_ANDROID_UI_VERSION"],
         "Kotlin": versions["KOTLIN_VERSION"],
         "Plugin": versions["PLUGIN_VERSION"],
     }
@@ -163,7 +190,9 @@ def sync() -> int:
         "Godot": versions["GODOT_VERSION"],
         "Plugin": versions["PLUGIN_VERSION"],
         "RevenueCat iOS SDK": versions["REVENUECAT_IOS_VERSION"],
+        "RevenueCat iOS UI SDK": versions["REVENUECAT_IOS_UI_VERSION"],
         "RevenueCat Android SDK": versions["REVENUECAT_ANDROID_VERSION"],
+        "RevenueCat Android UI SDK": versions["REVENUECAT_ANDROID_UI_VERSION"],
         "Kotlin": versions["KOTLIN_VERSION"],
     }
     for label, value in replacements.items():

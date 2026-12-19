@@ -2,7 +2,6 @@ package com.godotx.revenuecat
 
 import android.app.Activity
 import android.util.Log
-import androidx.core.content.ContextCompat
 import com.revenuecat.purchases.CacheFetchPolicy
 import com.revenuecat.purchases.CustomerInfo
 import com.revenuecat.purchases.EntitlementInfo
@@ -29,6 +28,7 @@ import com.revenuecat.purchases.restorePurchasesWith
 import org.godotengine.godot.Dictionary
 import org.godotengine.godot.Godot
 import org.godotengine.godot.plugin.GodotPlugin
+import org.godotengine.godot.plugin.GodotPluginRegistry
 import org.godotengine.godot.plugin.SignalInfo
 import org.godotengine.godot.plugin.UsedByGodot
 import java.util.Date
@@ -39,7 +39,6 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
         private val TAG = RevenueCatPlugin::class.java.simpleName
     }
 
-    private var paywallReceiver: android.content.BroadcastReceiver? = null
     private var currentCustomerInfo: CustomerInfo? = null
 
     override fun getPluginName(): String {
@@ -217,28 +216,6 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
             d["error_code"] = "activity_null"
             emitSignal("customer_info", d)
             return
-        }
-
-        if (paywallReceiver == null) {
-            paywallReceiver = object : android.content.BroadcastReceiver() {
-                override fun onReceive(
-                    context: android.content.Context?,
-                    intent: android.content.Intent?
-                ) {
-                    val status = intent?.getStringExtra("status") ?: "unknown"
-                    val reason = intent?.getStringExtra("reason") ?: ""
-                    val entitlements = intent?.getIntExtra("entitlements", 0) ?: 0
-                    emitOnMain("paywall_result", paywallResult(status, reason, entitlements))
-                }
-            }
-
-            val filter = android.content.IntentFilter("RC_PAYWALL_RESULT")
-            ContextCompat.registerReceiver(
-                a,
-                paywallReceiver,
-                filter,
-                ContextCompat.RECEIVER_NOT_EXPORTED
-            )
         }
 
         Purchases.logLevel = if (debug) LogLevel.DEBUG else LogLevel.ERROR
@@ -686,28 +663,27 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
         )
     }
 
+    fun emitPaywallResult(data: Dictionary) {
+        emitOnMain("paywall_result", data)
+    }
+
     @UsedByGodot
     fun present_paywall(offering_id: String) {
-        val a = activity
+        val uiPlugin = try {
+            GodotPluginRegistry.getPluginRegistry().getPlugin("GodotxRevenueCatUI")
+        } catch (error: Throwable) {
+            null
+        }
 
-        if (a == null) {
-            emitOnMain("paywall_result", paywallResult("error", "activity_null", 0))
+        if (uiPlugin == null) {
+            emitOnMain("paywall_result", paywallResult("error", "ui_plugin_absent", 0))
             return
         }
 
-        val intent = android.content.Intent(a, RCProxyActivity::class.java)
-        intent.putExtra("offering_id", offering_id)
-
-        a.startActivity(intent)
-    }
-
-    override fun onMainDestroy() {
-        super.onMainDestroy()
-
-        val a = activity
-        if (a != null && paywallReceiver != null) {
-            a.unregisterReceiver(paywallReceiver)
-            paywallReceiver = null
+        try {
+            uiPlugin.javaClass.getMethod("present_paywall", String::class.java).invoke(uiPlugin, offering_id)
+        } catch (error: Throwable) {
+            emitOnMain("paywall_result", paywallResult("error", "ui_plugin_absent", 0))
         }
     }
 }

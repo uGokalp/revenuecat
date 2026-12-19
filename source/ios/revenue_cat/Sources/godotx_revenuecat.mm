@@ -1,16 +1,18 @@
 #import "godotx_revenuecat.h"
-#import "godotx_revenuecat_paywall_delegate.h"
 #import <Foundation/Foundation.h>
 
 @import RevenueCat;
-@import RevenueCatUI;
 
 GodotxRevenueCat *GodotxRevenueCat::instance = nullptr;
 
 @class GodotxRevenueCatDelegate;
 static GodotxRevenueCatDelegate *s_delegate = nullptr;
-static GodotxRevenueCatPaywallDelegate *pw_delegate = nullptr;
 static RCCustomerInfo *currentCustomerInfo = nullptr;
+static GodotxRevenueCatPaywallPresenter s_paywall_presenter = nullptr;
+
+void godotx_revenuecat_set_paywall_presenter(GodotxRevenueCatPaywallPresenter presenter) {
+    s_paywall_presenter = presenter;
+}
 
 static int64_t godotx_unix(NSDate *date) {
     return date ? (int64_t)date.timeIntervalSince1970 : (int64_t)0;
@@ -623,78 +625,16 @@ void GodotxRevenueCat::set_attributes(Dictionary attributes) {
     [[[RCPurchases sharedPurchases] attribution] setAttributes:native];
 }
 
-static UIViewController *godotx_revenuecat_get_root_view_controller() {
-    UIWindow *keyWindow = nil;
-
-    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-        if (scene.activationState == UISceneActivationStateForegroundActive &&
-            [scene isKindOfClass:[UIWindowScene class]]) {
-            UIWindowScene *ws = (UIWindowScene *)scene;
-            for (UIWindow *w in ws.windows) if (w.isKeyWindow) keyWindow = w;
-        }
-    }
-
-    if (!keyWindow) {
-        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-            if ([scene isKindOfClass:[UIWindowScene class]]) {
-                UIWindowScene *ws = (UIWindowScene *)scene;
-                if (ws.windows.count > 0) keyWindow = ws.windows.firstObject;
-            }
-        }
-    }
-
-    UIViewController *root = keyWindow.rootViewController;
-    while (root.presentedViewController) root = root.presentedViewController;
-    return root;
-}
-
-static Dictionary godotx_paywall_result_dict(const String &status, const String &reason, int entitlements) {
-    Dictionary out;
-    out["status"] = status;
-    out["reason"] = reason;
-    out["entitlements"] = entitlements;
-    return out;
-}
-
 void GodotxRevenueCat::present_paywall(String offering_id) {
-    NSString *oid = offering_id.is_empty() ? nil : @(offering_id.utf8().get_data());
-
-    [[RCPurchases sharedPurchases] getOfferingsWithCompletion:^(RCOfferings *offers, NSError *error) {
-        if (error || !offers) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                emit_signal("paywall_result", godotx_paywall_result_dict("error", "fetch_error", 0));
-            });
-            return;
-        }
-
-        RCOffering *off = oid ? offers.all[oid] : offers.current;
-
-        if (!off) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                emit_signal("paywall_result", godotx_paywall_result_dict("error", "offering_not_found", 0));
-            });
-            return;
-        }
-
-        dispatch_async(dispatch_get_main_queue(), ^{
-            UIViewController *root = godotx_revenuecat_get_root_view_controller();
-
-            if (!root) {
-                emit_signal("paywall_result", godotx_paywall_result_dict("error", "no_root", 0));
-                return;
-            }
-
-            RCPaywallViewController *pw = [[RCPaywallViewController alloc] initWithOffering:off displayCloseButton:YES shouldBlockTouchEvents:NO dismissRequestedHandler:nil];
-
-            if (pw_delegate == nullptr) {
-                pw_delegate = [GodotxRevenueCatPaywallDelegate new];
-            }
-
-            pw.delegate = pw_delegate;
-
-            [root presentViewController:pw animated:YES completion:nil];
-        });
-    }];
+    if (s_paywall_presenter == nullptr) {
+        Dictionary out;
+        out["status"] = "error";
+        out["reason"] = "ui_plugin_absent";
+        out["entitlements"] = 0;
+        emit_signal("paywall_result", out);
+        return;
+    }
+    s_paywall_presenter(offering_id.utf8().get_data());
 }
 
 void GodotxRevenueCat::purchase_package(String offering_id, String package_id) {
