@@ -22,6 +22,34 @@ func _exit_tree() -> void:
 # Android Export Plugin
 # ============================================================================
 class AndroidExportPlugin extends EditorExportPlugin:
+	const VERSIONS_PATH = "res://addons/godotx_revenue_cat/versions.env"
+
+	func _versions() -> Dictionary:
+		var values := {}
+		if not FileAccess.file_exists(VERSIONS_PATH):
+			push_error("[RevenueCat] Missing " + VERSIONS_PATH)
+			return values
+		var file := FileAccess.open(VERSIONS_PATH, FileAccess.READ)
+		if file == null:
+			push_error("[RevenueCat] Could not read " + VERSIONS_PATH)
+			return values
+		while not file.eof_reached():
+			var line := file.get_line().strip_edges()
+			if line.is_empty() or line.begins_with("#"):
+				continue
+			var split_at := line.find("=")
+			if split_at <= 0:
+				continue
+			values[line.substr(0, split_at).strip_edges()] = line.substr(split_at + 1).strip_edges()
+		return values
+
+	func _revenuecat_android_version() -> String:
+		var versions := _versions()
+		if versions.has("REVENUECAT_ANDROID_VERSION"):
+			return str(versions["REVENUECAT_ANDROID_VERSION"])
+		push_error("[RevenueCat] REVENUECAT_ANDROID_VERSION missing from versions.env")
+		return ""
+
 	func _get_name() -> String:
 		return PLUGIN_NAME
 	
@@ -51,7 +79,7 @@ class AndroidExportPlugin extends EditorExportPlugin:
 				"name": "revenue_cat/revenue_cat_version",
 				"type": TYPE_STRING
 			},
-			"default_value": "10.14.1"
+			"default_value": _revenuecat_android_version()
 		})
 
 		# RevenueCat UI version
@@ -60,7 +88,7 @@ class AndroidExportPlugin extends EditorExportPlugin:
 				"name": "revenue_cat/revenue_cat_ui_version",
 				"type": TYPE_STRING
 			},
-			"default_value": "10.14.1"
+			"default_value": _revenuecat_android_version()
 		})
 		
 		return options

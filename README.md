@@ -45,9 +45,12 @@ This project provides a native RevenueCat plugin for Godot, built as a fully int
 
 ### Version Information
 
+Pins live in [`versions.env`](versions.env). `make check-versions` fails when Makefile, Podfile, Gradle, the export plugin, `plugin.cfg`, or this table disagree with that file.
+
 | Component | Version |
 |-----------|---------|
-| Godot | 4.8‑stable |
+| Plugin | 2.7.0 |
+| Godot | 4.8-stable |
 | RevenueCat iOS SDK | 5.81.1 |
 | RevenueCat Android SDK | 10.14.1 |
 | Kotlin | 2.4.10 |

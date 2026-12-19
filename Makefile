@@ -1,4 +1,4 @@
-.PHONY: help clean clean-godot setup-godot build-godot-headers setup-apple build-apple build-android build-all package setup-sdk unsign-sdk
+.PHONY: help clean clean-godot setup-godot build-godot-headers setup-apple build-apple build-android build-all package setup-sdk unsign-sdk check-versions sync-versions check-revenuecat-latest
 
 # ============================================================================
 # Directory Configuration (based on ROOT_DIR)
@@ -10,7 +10,7 @@ GODOT_DIR         = $(ROOT_DIR)/godot
 SOURCE_DIR        = $(ROOT_DIR)/source
 IOS_SOURCE_DIR    = $(SOURCE_DIR)/ios/revenue_cat
 ANDROID_SOURCE_DIR= $(SOURCE_DIR)/android/revenue_cat
-ADDONS_DIR        = $(ROOT_DIR)/addons/godotx_revenuecat
+ADDONS_DIR        = $(ROOT_DIR)/addons/godotx_revenue_cat
 
 # Output directories
 IOS_PLUGINS_DIR   = $(ROOT_DIR)/ios/plugins
@@ -40,9 +40,9 @@ APPLE_SDK_ARCHS  = iphoneos/arm64 iphonesimulator/arm64 iphonesimulator/x86_64
 # ============================================================================
 # Version Configuration
 # ============================================================================
-GODOT_VERSION = 4.8-stable
+include versions.env
 GODOT_REPO    = https://github.com/godotengine/godot.git
-REVENUECAT_VERSION = 5.81.1
+REVENUECAT_VERSION = $(REVENUECAT_IOS_VERSION)
 
 # ============================================================================
 # Help
@@ -62,8 +62,24 @@ help:
 	@echo "  build-android       - Build Android RevenueCat plugin (.aar)"
 	@echo "  build-all           - Build everything (Apple + Android)"
 	@echo "  package             - Create distribution package (godotx_revenuecat.zip)"
+	@echo "  check-versions      - Fail if pins disagree with versions.env"
+	@echo "  sync-versions       - Write versions.env into plugin.cfg, README, project.godot"
+	@echo "  check-revenuecat-latest - Report when official RevenueCat releases are newer"
 	@echo "  clean               - Clean build artifacts"
 	@echo "  clean-godot         - Remove Godot source"
+
+# ============================================================================
+# Version Checks
+# ============================================================================
+
+check-versions:
+	@python3 $(ROOT_DIR)/scripts/versions.py check
+
+sync-versions:
+	@python3 $(ROOT_DIR)/scripts/versions.py sync
+
+check-revenuecat-latest:
+	@python3 $(ROOT_DIR)/scripts/versions.py latest
 
 # ============================================================================
 # Godot Setup Targets
@@ -74,15 +90,14 @@ setup-godot:
 	@echo "Setting up Godot source code..."
 	@echo "====================================================================="
 	@echo ""
-	@if [ -d "$(GODOT_DIR)" ]; then \
+	@	if [ -d "$(GODOT_DIR)" ]; then \
 		echo "→ Godot directory already exists"; \
 		cd $(GODOT_DIR) && \
-		echo "  • Fetching latest changes..." && \
-		git fetch origin && \
+		echo "  • Fetching $(GODOT_VERSION)..." && \
+		git fetch --depth 1 origin tag $(GODOT_VERSION) && \
 		echo "  • Checking out $(GODOT_VERSION)..." && \
 		git checkout $(GODOT_VERSION) && \
-		git pull origin $(GODOT_VERSION) && \
-		cd ..; \
+		cd .. && \
 		echo "  ✓ Godot updated to $(GODOT_VERSION)"; \
 	else \
 		echo "→ Cloning Godot repository..."; \
@@ -167,7 +182,7 @@ unsign-sdk:
 # Apple (iOS) RevenueCat Targets
 # ============================================================================
 
-setup-apple: setup-godot
+setup-apple: check-versions setup-godot
 	@echo "====================================================================="
 	@echo "Setting up Apple (iOS) dependencies for RevenueCat..."
 	@echo "====================================================================="
@@ -187,7 +202,7 @@ setup-apple: setup-godot
 	@echo "✓ Apple RevenueCat module setup complete!"
 	@echo "====================================================================="
 
-build-apple: setup-apple
+build-apple: check-versions setup-apple
 	@echo "====================================================================="
 	@echo "Building Apple (iOS) RevenueCat module..."
 	@echo "====================================================================="
@@ -254,7 +269,7 @@ build-apple: setup-apple
 # Android RevenueCat Targets
 # ============================================================================
 
-build-android:
+build-android: check-versions
 	@echo "====================================================================="
 	@echo "Building Android RevenueCat module..."
 	@echo "====================================================================="
