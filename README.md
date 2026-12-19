@@ -388,6 +388,7 @@ make build-apple         # Build only iOS core
 make build-apple-ui      # Build optional iOS paywall UI
 make build-android       # Build only Android core
 make build-android-ui    # Build optional Android paywall UI
+make restore-full-ios-sdk # Copy full RevenueCat xcframeworks if a build needs every slice
 make clean               # Full cleanup
 ```
 

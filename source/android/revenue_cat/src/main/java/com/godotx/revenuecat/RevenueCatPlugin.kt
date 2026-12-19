@@ -40,6 +40,8 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
     }
 
     private var currentCustomerInfo: CustomerInfo? = null
+    private var cachedCustomerInfoDict: Dictionary? = null
+    private var cachedCustomerInfoDictSource: CustomerInfo? = null
 
     override fun getPluginName(): String {
         return "GodotxRevenueCat"
@@ -98,6 +100,18 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
     }
 
     private fun customerInfoDict(info: CustomerInfo?): Dictionary {
+        if (info != null && info === cachedCustomerInfoDictSource && cachedCustomerInfoDict != null) {
+            return cachedCustomerInfoDict!!
+        }
+        val d = buildCustomerInfoDict(info)
+        if (info != null) {
+            cachedCustomerInfoDict = d
+            cachedCustomerInfoDictSource = info
+        }
+        return d
+    }
+
+    private fun buildCustomerInfoDict(info: CustomerInfo?): Dictionary {
         val d = Dictionary()
         d["active_entitlements"] = info?.entitlements?.active?.size ?: 0
         // Must stay String[]: Godot's JNI bridge converts it to PackedStringArray, a List would reach GDScript as an opaque JavaObject.
@@ -253,7 +267,8 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
             CacheFetchPolicy.CACHED_OR_FETCHED,
             object : ReceiveCustomerInfoCallback {
                 override fun onError(error: PurchasesError) {
-                    val d = customerInfoDict(currentCustomerInfo)
+                    val d = Dictionary()
+                    d.putAll(customerInfoDict(currentCustomerInfo))
                     putError(d, error)
                     emitOnMain("customer_info", d)
                 }
@@ -277,6 +292,12 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
             return
         }
 
+        val cached = RevenueCatRuntimeCache.freshProduct(pid)
+        if (cached != null) {
+            startPurchase(a, pid, cached)
+            return
+        }
+
         Purchases.sharedInstance.getProducts(listOf(pid), object : GetStoreProductsCallback {
             override fun onError(error: PurchasesError) {
                 emitOnMain(
@@ -294,34 +315,37 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
                     return
                 }
 
-                val product = storeProducts.first()
-                val params = PurchaseParams.Builder(a, product).build()
+                RevenueCatRuntimeCache.storeProducts(storeProducts)
+                startPurchase(a, pid, storeProducts.first())
+            }
+        })
+    }
 
-                Purchases.sharedInstance.purchase(params, object : PurchaseCallback {
-                    override fun onError(error: PurchasesError, userCancelled: Boolean) {
-                        emitOnMain(
-                            "purchase_result",
-                            purchaseResultDict(userCancelled, currentCustomerInfo, error, pid, "")
-                        )
-                    }
+    private fun startPurchase(activity: Activity, pid: String, product: StoreProduct) {
+        val params = PurchaseParams.Builder(activity, product).build()
+        Purchases.sharedInstance.purchase(params, object : PurchaseCallback {
+            override fun onError(error: PurchasesError, userCancelled: Boolean) {
+                emitOnMain(
+                    "purchase_result",
+                    purchaseResultDict(userCancelled, currentCustomerInfo, error, pid, "")
+                )
+            }
 
-                    override fun onCompleted(
-                        storeTransaction: StoreTransaction,
-                        customerInfo: CustomerInfo
-                    ) {
-                        currentCustomerInfo = customerInfo
-                        emitOnMain(
-                            "purchase_result",
-                            purchaseResultDict(
-                                false,
-                                customerInfo,
-                                null,
-                                pid,
-                                storeTransaction.orderId ?: ""
-                            )
-                        )
-                    }
-                })
+            override fun onCompleted(
+                storeTransaction: StoreTransaction,
+                customerInfo: CustomerInfo
+            ) {
+                currentCustomerInfo = customerInfo
+                emitOnMain(
+                    "purchase_result",
+                    purchaseResultDict(
+                        false,
+                        customerInfo,
+                        null,
+                        pid,
+                        storeTransaction.orderId ?: ""
+                    )
+                )
             }
         })
     }
@@ -337,6 +361,12 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
             return
         }
 
+        val cached = RevenueCatRuntimeCache.freshOfferings()
+        if (cached != null) {
+            purchaseCachedPackage(a, cached, offering_id, package_id)
+            return
+        }
+
         Purchases.sharedInstance.getOfferings(object : ReceiveOfferingsCallback {
             override fun onError(error: PurchasesError) {
                 emitOnMain(
@@ -346,54 +376,64 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
             }
 
             override fun onReceived(offerings: Offerings) {
-                val offering =
-                    if (offering_id.isNotEmpty()) offerings.all[offering_id] else offerings.current
+                RevenueCatRuntimeCache.storeOfferings(offerings)
+                purchaseCachedPackage(a, offerings, offering_id, package_id)
+            }
+        })
+    }
 
-                if (offering == null) {
-                    emitOnMain(
-                        "purchase_result",
-                        purchaseResultDict(false, currentCustomerInfo, null, "", "", "offering_not_found", "offering_not_found")
+    private fun purchaseCachedPackage(
+        activity: Activity,
+        offerings: Offerings,
+        offering_id: String,
+        package_id: String
+    ) {
+        val offering =
+            if (offering_id.isNotEmpty()) offerings.all[offering_id] else offerings.current
+
+        if (offering == null) {
+            emitOnMain(
+                "purchase_result",
+                purchaseResultDict(false, currentCustomerInfo, null, "", "", "offering_not_found", "offering_not_found")
+            )
+            return
+        }
+
+        val pkg = offering.availablePackages.firstOrNull { it.identifier == package_id }
+
+        if (pkg == null) {
+            emitOnMain(
+                "purchase_result",
+                purchaseResultDict(false, currentCustomerInfo, null, "", "", "package_not_found", "package_not_found")
+            )
+            return
+        }
+
+        val params = PurchaseParams.Builder(activity, pkg).build()
+
+        Purchases.sharedInstance.purchase(params, object : PurchaseCallback {
+            override fun onError(error: PurchasesError, userCancelled: Boolean) {
+                emitOnMain(
+                    "purchase_result",
+                    purchaseResultDict(userCancelled, currentCustomerInfo, error, pkg.product.id, "")
+                )
+            }
+
+            override fun onCompleted(
+                storeTransaction: StoreTransaction,
+                customerInfo: CustomerInfo
+            ) {
+                currentCustomerInfo = customerInfo
+                emitOnMain(
+                    "purchase_result",
+                    purchaseResultDict(
+                        false,
+                        customerInfo,
+                        null,
+                        pkg.product.id,
+                        storeTransaction.orderId ?: ""
                     )
-                    return
-                }
-
-                val pkg = offering.availablePackages.firstOrNull { it.identifier == package_id }
-
-                if (pkg == null) {
-                    emitOnMain(
-                        "purchase_result",
-                        purchaseResultDict(false, currentCustomerInfo, null, "", "", "package_not_found", "package_not_found")
-                    )
-                    return
-                }
-
-                val params = PurchaseParams.Builder(a, pkg).build()
-
-                Purchases.sharedInstance.purchase(params, object : PurchaseCallback {
-                    override fun onError(error: PurchasesError, userCancelled: Boolean) {
-                        emitOnMain(
-                            "purchase_result",
-                            purchaseResultDict(userCancelled, currentCustomerInfo, error, pkg.product.id, "")
-                        )
-                    }
-
-                    override fun onCompleted(
-                        storeTransaction: StoreTransaction,
-                        customerInfo: CustomerInfo
-                    ) {
-                        currentCustomerInfo = customerInfo
-                        emitOnMain(
-                            "purchase_result",
-                            purchaseResultDict(
-                                false,
-                                customerInfo,
-                                null,
-                                pkg.product.id,
-                                storeTransaction.orderId ?: ""
-                            )
-                        )
-                    }
-                })
+                )
             }
         })
     }
@@ -471,6 +511,7 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
                 }
 
                 override fun onReceived(offerings: Offerings) {
+                    RevenueCatRuntimeCache.storeOfferings(offerings)
                     val current = offerings.current
 
                     val result = Dictionary()
@@ -498,6 +539,9 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
             },
 
             onGetStoreProducts = { products ->
+                if (products.isNotEmpty()) {
+                    RevenueCatRuntimeCache.storeProducts(products)
+                }
                 val arr = Array<Any>(products.size) { index -> productDict(products[index]) }
 
                 val result = Dictionary()

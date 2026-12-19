@@ -24,6 +24,11 @@ class RCProxyActivity : ComponentActivity(), PaywallResultHandler {
         )
 
         val offeringId = intent.getStringExtra("offering_id") ?: ""
+        val cached = freshCachedOfferings()
+        if (cached != null) {
+            presentOffering(cached, offeringId)
+            return
+        }
 
         Purchases.sharedInstance.getOfferings(
             object : ReceiveOfferingsCallback {
@@ -33,27 +38,52 @@ class RCProxyActivity : ComponentActivity(), PaywallResultHandler {
                 }
 
                 override fun onReceived(offerings: Offerings) {
-                    val offering =
-                        if (offeringId.isNotEmpty()) offerings.all[offeringId]
-                        else offerings.current
-
-                    if (offering == null) {
-                        emitBroadcast("error", "offering_not_found", 0)
-                        finish()
-                        return
-                    }
-
-                    runOnUiThread {
-                        launcher.launch(
-                            offering,
-                            null,
-                            true,
-                            true
-                        )
-                    }
+                    storeCachedOfferings(offerings)
+                    presentOffering(offerings, offeringId)
                 }
             }
         )
+    }
+
+    private fun presentOffering(offerings: Offerings, offeringId: String) {
+        val offering =
+            if (offeringId.isNotEmpty()) offerings.all[offeringId]
+            else offerings.current
+
+        if (offering == null) {
+            emitBroadcast("error", "offering_not_found", 0)
+            finish()
+            return
+        }
+
+        runOnUiThread {
+            launcher.launch(
+                offering,
+                null,
+                true,
+                true
+            )
+        }
+    }
+
+    private fun freshCachedOfferings(): Offerings? {
+        return try {
+            val cache = Class.forName("com.godotx.revenuecat.RevenueCatRuntimeCache")
+            val instance = cache.getField("INSTANCE").get(null)
+            cache.getMethod("freshOfferings").invoke(instance) as? Offerings
+        } catch (error: Throwable) {
+            null
+        }
+    }
+
+    private fun storeCachedOfferings(offerings: Offerings) {
+        try {
+            val cache = Class.forName("com.godotx.revenuecat.RevenueCatRuntimeCache")
+            val instance = cache.getField("INSTANCE").get(null)
+            cache.getMethod("storeOfferings", Offerings::class.java).invoke(instance, offerings)
+        } catch (error: Throwable) {
+            // Core cache is optional for the UI activity.
+        }
     }
 
     override fun onActivityResult(result: PaywallResult) {

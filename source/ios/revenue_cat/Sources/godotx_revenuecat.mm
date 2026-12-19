@@ -9,9 +9,63 @@ GodotxRevenueCat *GodotxRevenueCat::instance = nullptr;
 static GodotxRevenueCatDelegate *s_delegate = nullptr;
 static RCCustomerInfo *currentCustomerInfo = nullptr;
 static GodotxRevenueCatPaywallPresenter s_paywall_presenter = nullptr;
+static RCOfferings *s_cachedOfferings = nullptr;
+static NSDate *s_offeringsFetchedAt = nullptr;
+static NSMutableDictionary<NSString *, RCStoreProduct *> *s_cachedProducts = nullptr;
+static NSDate *s_productsFetchedAt = nullptr;
+static Dictionary s_cachedCustomerInfoDict;
+static RCCustomerInfo *s_cachedCustomerInfoDictSource = nullptr;
+static const NSTimeInterval kGodotxCacheTTL = 300.0;
 
 void godotx_revenuecat_set_paywall_presenter(GodotxRevenueCatPaywallPresenter presenter) {
     s_paywall_presenter = presenter;
+}
+
+static bool godotx_cache_fresh(NSDate *fetchedAt) {
+    return fetchedAt && [[NSDate date] timeIntervalSinceDate:fetchedAt] < kGodotxCacheTTL;
+}
+
+static void godotx_store_offerings(RCOfferings *offers) {
+    s_cachedOfferings = offers;
+    s_offeringsFetchedAt = offers ? [NSDate date] : nullptr;
+    if (!offers) {
+        return;
+    }
+    if (!s_cachedProducts) {
+        s_cachedProducts = [NSMutableDictionary dictionary];
+    }
+    for (NSString *key in offers.all) {
+        RCOffering *off = offers.all[key];
+        for (RCPackage *pkg in off.availablePackages) {
+            if (pkg.storeProduct.productIdentifier) {
+                s_cachedProducts[pkg.storeProduct.productIdentifier] = pkg.storeProduct;
+            }
+        }
+    }
+    s_productsFetchedAt = [NSDate date];
+}
+
+static void godotx_store_products(NSArray<RCStoreProduct *> *products) {
+    if (!s_cachedProducts) {
+        s_cachedProducts = [NSMutableDictionary dictionary];
+    }
+    for (RCStoreProduct *product in products) {
+        if (product.productIdentifier) {
+            s_cachedProducts[product.productIdentifier] = product;
+        }
+    }
+    s_productsFetchedAt = [NSDate date];
+}
+
+static RCStoreProduct *godotx_fresh_product(NSString *productId) {
+    if (!godotx_cache_fresh(s_productsFetchedAt) || !productId) {
+        return nil;
+    }
+    return s_cachedProducts[productId];
+}
+
+RCOfferings *godotx_revenuecat_fresh_offerings(void) {
+    return godotx_cache_fresh(s_offeringsFetchedAt) ? s_cachedOfferings : nil;
 }
 
 static int64_t godotx_unix(NSDate *date) {
@@ -153,7 +207,7 @@ static Dictionary godotx_entitlement_dict(RCEntitlementInfo *e) {
     return d;
 }
 
-static Dictionary godotx_customer_info_dict(RCCustomerInfo *info) {
+static Dictionary godotx_build_customer_info_dict(RCCustomerInfo *info) {
     Dictionary d;
     d["active_entitlements"] = info ? (int)info.entitlements.active.count : 0;
     PackedStringArray ids;
@@ -197,6 +251,18 @@ static Dictionary godotx_customer_info_dict(RCCustomerInfo *info) {
     d["storefront"] = godotx_nsstring(storefront);
     d["error"] = "";
     d["error_code"] = "";
+    return d;
+}
+
+static Dictionary godotx_customer_info_dict(RCCustomerInfo *info) {
+    if (info && info == s_cachedCustomerInfoDictSource) {
+        return s_cachedCustomerInfoDict;
+    }
+    Dictionary d = godotx_build_customer_info_dict(info);
+    if (info) {
+        s_cachedCustomerInfoDict = d;
+        s_cachedCustomerInfoDictSource = info;
+    }
     return d;
 }
 
@@ -355,13 +421,37 @@ void GodotxRevenueCat::get_customer_info() {
     }];
 }
 
+static void godotx_purchase_product(RCStoreProduct *product, String pid) {
+    [[RCPurchases sharedPurchases] purchaseProduct:product withCompletion:^(RCStoreTransaction *tx, RCCustomerInfo *info, NSError *error, BOOL cancelled) {
+        if (info) currentCustomerInfo = info;
+        String tid = tx && tx.transactionIdentifier ? godotx_nsstring(tx.transactionIdentifier) : "";
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            GodotxRevenueCat::get_singleton()->emit_signal("purchase_result", godotx_purchase_result_dict(cancelled, info, error, pid, tid, "", ""));
+        });
+    }];
+}
+
 void GodotxRevenueCat::purchase(String pid) {
     NSString *productId = @(pid.utf8().get_data());
+    RCStoreProduct *cached = godotx_fresh_product(productId);
+    if (cached) {
+        godotx_purchase_product(cached, pid);
+        return;
+    }
 
     [[RCPurchases sharedPurchases] getProductsWithIdentifiers:@[productId] completion:^(NSArray<RCStoreProduct *> *products) {
         if (products.count == 0) {
             // Official iOS getProducts has no NSError. Ask offerings whether the SDK itself failed.
+            RCOfferings *cachedOffers = godotx_revenuecat_fresh_offerings();
+            if (cachedOffers) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    emit_signal("purchase_result", godotx_purchase_result_dict(false, godotx_cached_customer_info(), nil, pid, "", "not_found", "not_found"));
+                });
+                return;
+            }
             [[RCPurchases sharedPurchases] getOfferingsWithCompletion:^(RCOfferings *offers, NSError *offerError) {
+                if (offers) godotx_store_offerings(offers);
                 dispatch_async(dispatch_get_main_queue(), ^{
                     if (offerError) {
                         emit_signal("purchase_result", godotx_purchase_result_dict(false, godotx_cached_customer_info(), offerError, pid, "", "", ""));
@@ -373,16 +463,8 @@ void GodotxRevenueCat::purchase(String pid) {
             return;
         }
 
-        RCStoreProduct *p = products.firstObject;
-
-        [[RCPurchases sharedPurchases] purchaseProduct:p withCompletion:^(RCStoreTransaction *tx, RCCustomerInfo *info, NSError *error, BOOL cancelled) {
-            if (info) currentCustomerInfo = info;
-            String tid = tx && tx.transactionIdentifier ? godotx_nsstring(tx.transactionIdentifier) : "";
-
-            dispatch_async(dispatch_get_main_queue(), ^{
-                emit_signal("purchase_result", godotx_purchase_result_dict(cancelled, info, error, pid, tid, "", ""));
-            });
-        }];
+        godotx_store_products(products);
+        godotx_purchase_product(products.firstObject, pid);
     }];
 }
 
@@ -427,6 +509,9 @@ static Array godotx_revenuecat_packages_array(NSArray<RCPackage *> *packages) {
 
 void GodotxRevenueCat::fetch_offerings() {
     [[RCPurchases sharedPurchases] getOfferingsWithCompletion:^(RCOfferings *offers, NSError *error) {
+        if (!error && offers) {
+            godotx_store_offerings(offers);
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             Dictionary d;
             godotx_put_error(d, error);
@@ -464,6 +549,9 @@ void GodotxRevenueCat::fetch_products(Array ids) {
     }
 
     [[RCPurchases sharedPurchases] getProductsWithIdentifiers:native completion:^(NSArray<RCStoreProduct *> *products) {
+        if (products.count > 0) {
+            godotx_store_products(products);
+        }
         void (^emit_products)(NSError *) = ^(NSError *fetchError) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 Array arr;
@@ -487,7 +575,13 @@ void GodotxRevenueCat::fetch_products(Array ids) {
         };
 
         if (products.count == 0 && native.count > 0) {
+            RCOfferings *cachedOffers = godotx_revenuecat_fresh_offerings();
+            if (cachedOffers) {
+                emit_products(nil);
+                return;
+            }
             [[RCPurchases sharedPurchases] getOfferingsWithCompletion:^(RCOfferings *offers, NSError *offerError) {
+                if (offers) godotx_store_offerings(offers);
                 emit_products(offerError);
             }];
             return;
@@ -637,9 +731,54 @@ void GodotxRevenueCat::present_paywall(String offering_id) {
     s_paywall_presenter(offering_id.utf8().get_data());
 }
 
+static void godotx_purchase_cached_package(RCOfferings *offers, NSString *oid, NSString *pkg_id) {
+    RCOffering *off = oid ? offers.all[oid] : offers.current;
+
+    if (!off) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            GodotxRevenueCat::get_singleton()->emit_signal("purchase_result", godotx_purchase_result_dict(false, godotx_cached_customer_info(), nil, "", "", "offering_not_found", "offering_not_found"));
+        });
+        return;
+    }
+
+    RCPackage *pkg = nil;
+    for (RCPackage *p in off.availablePackages) {
+        if ([p.identifier isEqualToString:pkg_id]) {
+            pkg = p;
+            break;
+        }
+    }
+
+    if (!pkg) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            GodotxRevenueCat::get_singleton()->emit_signal("purchase_result", godotx_purchase_result_dict(false, godotx_cached_customer_info(), nil, "", "", "package_not_found", "package_not_found"));
+        });
+        return;
+    }
+
+    String pid = pkg.storeProduct.productIdentifier ? godotx_nsstring(pkg.storeProduct.productIdentifier) : "";
+
+    // Purchasing the Package (not a re-resolved product id) is what carries the
+    // store-side subscription option that purchase(String) cannot express.
+    [[RCPurchases sharedPurchases] purchasePackage:pkg withCompletion:^(RCStoreTransaction *tx, RCCustomerInfo *info, NSError *purchase_error, BOOL cancelled) {
+        if (info) currentCustomerInfo = info;
+        String tid = tx && tx.transactionIdentifier ? godotx_nsstring(tx.transactionIdentifier) : "";
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            GodotxRevenueCat::get_singleton()->emit_signal("purchase_result", godotx_purchase_result_dict(cancelled, info, purchase_error, pid, tid, "", ""));
+        });
+    }];
+}
+
 void GodotxRevenueCat::purchase_package(String offering_id, String package_id) {
     NSString *oid = offering_id.is_empty() ? nil : @(offering_id.utf8().get_data());
     NSString *pkg_id = @(package_id.utf8().get_data());
+
+    RCOfferings *cached = godotx_revenuecat_fresh_offerings();
+    if (cached) {
+        godotx_purchase_cached_package(cached, oid, pkg_id);
+        return;
+    }
 
     [[RCPurchases sharedPurchases] getOfferingsWithCompletion:^(RCOfferings *offers, NSError *error) {
         if (error || !offers) {
@@ -653,41 +792,7 @@ void GodotxRevenueCat::purchase_package(String offering_id, String package_id) {
             return;
         }
 
-        RCOffering *off = oid ? offers.all[oid] : offers.current;
-
-        if (!off) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                emit_signal("purchase_result", godotx_purchase_result_dict(false, godotx_cached_customer_info(), nil, "", "", "offering_not_found", "offering_not_found"));
-            });
-            return;
-        }
-
-        RCPackage *pkg = nil;
-        for (RCPackage *p in off.availablePackages) {
-            if ([p.identifier isEqualToString:pkg_id]) {
-                pkg = p;
-                break;
-            }
-        }
-
-        if (!pkg) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                emit_signal("purchase_result", godotx_purchase_result_dict(false, godotx_cached_customer_info(), nil, "", "", "package_not_found", "package_not_found"));
-            });
-            return;
-        }
-
-        String pid = pkg.storeProduct.productIdentifier ? godotx_nsstring(pkg.storeProduct.productIdentifier) : "";
-
-        // Purchasing the Package (not a re-resolved product id) is what carries the
-        // store-side subscription option that purchase(String) cannot express.
-        [[RCPurchases sharedPurchases] purchasePackage:pkg withCompletion:^(RCStoreTransaction *tx, RCCustomerInfo *info, NSError *purchase_error, BOOL cancelled) {
-            if (info) currentCustomerInfo = info;
-            String tid = tx && tx.transactionIdentifier ? godotx_nsstring(tx.transactionIdentifier) : "";
-
-            dispatch_async(dispatch_get_main_queue(), ^{
-                emit_signal("purchase_result", godotx_purchase_result_dict(cancelled, info, purchase_error, pid, tid, "", ""));
-            });
-        }];
+        godotx_store_offerings(offers);
+        godotx_purchase_cached_package(offers, oid, pkg_id);
     }];
 }

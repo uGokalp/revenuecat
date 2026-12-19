@@ -1,4 +1,4 @@
-.PHONY: help clean clean-godot setup-godot build-godot-headers setup-apple setup-apple-ui build-apple build-apple-ui build-android build-android-ui build-all package setup-sdk setup-sdk-ui unsign-sdk check-versions sync-versions check-revenuecat-latest
+.PHONY: help clean clean-godot setup-godot build-godot-headers setup-apple setup-apple-ui build-apple build-apple-ui build-android build-android-ui build-all package setup-sdk setup-sdk-ui restore-full-ios-sdk unsign-sdk check-versions sync-versions check-revenuecat-latest
 
 # ============================================================================
 # Directory Configuration (based on ROOT_DIR)
@@ -63,6 +63,7 @@ help:
 	@echo "  build-godot-headers - Generate Godot headers (required for iOS plugin compilation)"
 	@echo "  setup-sdk           - Download RevenueCat core SDK"
 	@echo "  setup-sdk-ui        - Download RevenueCatUI SDK"
+	@echo "  restore-full-ios-sdk - Copy full RevenueCat xcframeworks into the iOS plugin folders"
 	@echo "  unsign-sdk          - Remove signatures from RevenueCat SDK frameworks"
 	@echo "  setup-apple         - Install Apple dependencies (CocoaPods + XcodeGen) for RevenueCat core"
 	@echo "  setup-apple-ui      - Install Apple dependencies for the optional paywall UI plugin"
@@ -103,12 +104,17 @@ setup-godot:
 	@	if [ -d "$(GODOT_DIR)" ]; then \
 		echo "→ Godot directory already exists"; \
 		cd $(GODOT_DIR) && \
-		echo "  • Fetching $(GODOT_VERSION)..." && \
-		git fetch --depth 1 origin tag $(GODOT_VERSION) && \
-		echo "  • Checking out $(GODOT_VERSION)..." && \
-		git checkout $(GODOT_VERSION) && \
-		cd .. && \
-		echo "  ✓ Godot updated to $(GODOT_VERSION)"; \
+		current=$$(git describe --tags --exact-match 2>/dev/null || true); \
+		if [ "$$current" = "$(GODOT_VERSION)" ]; then \
+			echo "  ✓ Godot already at $(GODOT_VERSION)"; \
+		else \
+			echo "  • Fetching $(GODOT_VERSION)..." && \
+			git fetch --depth 1 origin tag $(GODOT_VERSION) && \
+			echo "  • Checking out $(GODOT_VERSION)..." && \
+			git checkout $(GODOT_VERSION) && \
+			echo "  ✓ Godot updated to $(GODOT_VERSION)"; \
+		fi; \
+		cd ..; \
 	else \
 		echo "→ Cloning Godot repository..."; \
 		git clone --depth 1 --branch $(GODOT_VERSION) $(GODOT_REPO) $(GODOT_DIR) && \
@@ -124,8 +130,12 @@ build-godot-headers: setup-godot
 	@echo "Building Godot headers..."
 	@echo "====================================================================="
 	@echo ""
-	@echo "→ Generating iOS headers with scons..."
-	@cd $(GODOT_DIR) && scons platform=ios target=template_release
+	@if [ -f "$(GODOT_DIR)/bin/libgodot.ios.template_release.arm64.a" ] && [ -f "$(GODOT_DIR)/.godotx_headers_$(GODOT_VERSION)" ]; then \
+		echo "→ Godot iOS headers already generated for $(GODOT_VERSION)"; \
+	else \
+		echo "→ Generating iOS headers with scons..."; \
+		cd $(GODOT_DIR) && scons platform=ios target=template_release && touch .godotx_headers_$(GODOT_VERSION); \
+	fi
 	@echo ""
 	@echo "====================================================================="
 	@echo "✓ Godot headers generated!"
@@ -182,6 +192,20 @@ setup-sdk-ui:
 	@echo "✓ RevenueCatUI SDK ready!"
 	@echo "====================================================================="
 
+restore-full-ios-sdk: setup-sdk
+	@echo "====================================================================="
+	@echo "Restoring full RevenueCat xcframeworks into the iOS plugin folders..."
+	@echo "====================================================================="
+	@mkdir -p $(IOS_PLUGINS_DIR)/$(APPLE_MODULE)
+	@rm -rf $(IOS_PLUGINS_DIR)/$(APPLE_MODULE)/RevenueCat.xcframework
+	@cp -a $(REVENUECAT_SDK_DIR)/RevenueCat.xcframework $(IOS_PLUGINS_DIR)/$(APPLE_MODULE)/
+	@if [ -d "$(REVENUECAT_UI_SDK_DIR)/RevenueCatUI.xcframework" ]; then \
+		mkdir -p $(IOS_PLUGINS_DIR)/$(APPLE_UI_MODULE); \
+		rm -rf $(IOS_PLUGINS_DIR)/$(APPLE_UI_MODULE)/RevenueCatUI.xcframework; \
+		cp -a $(REVENUECAT_UI_SDK_DIR)/RevenueCatUI.xcframework $(IOS_PLUGINS_DIR)/$(APPLE_UI_MODULE)/; \
+	fi
+	@echo "✓ Full iOS SDK slices restored"
+
 unsign-sdk:
 	@echo "====================================================================="
 	@echo "Removing signatures from RevenueCat SDK frameworks..."
@@ -209,14 +233,22 @@ setup-apple: check-versions setup-godot
 	@echo ""
 	@echo "→ Setting up $(APPLE_MODULE) (Godotx$(APPLE_MODULE_NAME))..."
 	@(cd $(IOS_SOURCE_DIR) && \
-		echo "  • Creating build directory..." && \
-		rm -rf build && mkdir -p build && \
-		touch build/.gdignore && \
-		echo "  • Generating Xcode project via XcodeGen..." && \
-		xcodegen generate -s project.yml -p build/ && \
-		echo "  • Installing CocoaPods..." && \
-		cp Podfile build/ && \
-		pod install --repo-update --project-directory=build)
+		if [ -d build/Pods ] && [ -f build/Podfile.lock ] && cmp -s Podfile build/Podfile; then \
+			echo "  • Reusing existing Xcode project and CocoaPods install..."; \
+		else \
+			echo "  • Creating build directory..." && \
+			rm -rf build && mkdir -p build && \
+			touch build/.gdignore && \
+			echo "  • Generating Xcode project via XcodeGen..." && \
+			xcodegen generate -s project.yml -p build/ && \
+			echo "  • Installing CocoaPods..." && \
+			cp Podfile build/ && \
+			if [ "$(POD_REPO_UPDATE)" = "1" ]; then \
+				pod install --repo-update --project-directory=build; \
+			else \
+				pod install --project-directory=build; \
+			fi; \
+		fi)
 	@echo ""
 	@echo "====================================================================="
 	@echo "✓ Apple RevenueCat module setup complete!"
@@ -271,11 +303,10 @@ build-apple: check-versions setup-sdk setup-apple
 		done && \
 		echo "    - Cleaning temporary build artifacts..." && \
 		rm -rf bin && \
-		rm -rf build && \
 		echo "  • Copying .gdip file to output..." && \
 		cp revenue_cat.gdip $(IOS_PLUGINS_DIR)/$(APPLE_MODULE)/ && \
-		echo "  • Copying RevenueCat SDK frameworks..." && \
-		cp -a $(REVENUECAT_SDK_DIR)/*.xcframework $(IOS_PLUGINS_DIR)/$(APPLE_MODULE)/ && \
+		echo "  • Copying slim iOS RevenueCat SDK slices..." && \
+		python3 $(ROOT_DIR)/scripts/slim_xcframework.py $(REVENUECAT_SDK_DIR)/RevenueCat.xcframework $(IOS_PLUGINS_DIR)/$(APPLE_MODULE)/RevenueCat.xcframework && \
 		echo "  ✓ RevenueCat core module build complete (Debug + Release)" \
 	)
 	@echo ""
@@ -290,14 +321,22 @@ setup-apple-ui: check-versions setup-godot
 	@echo ""
 	@echo "→ Setting up $(APPLE_UI_MODULE) (Godotx$(APPLE_UI_MODULE_NAME))..."
 	@(cd $(IOS_UI_SOURCE_DIR) && \
-		echo "  • Creating build directory..." && \
-		rm -rf build && mkdir -p build && \
-		touch build/.gdignore && \
-		echo "  • Generating Xcode project via XcodeGen..." && \
-		xcodegen generate -s project.yml -p build/ && \
-		echo "  • Installing CocoaPods..." && \
-		cp Podfile build/ && \
-		pod install --repo-update --project-directory=build)
+		if [ -d build/Pods ] && [ -f build/Podfile.lock ] && cmp -s Podfile build/Podfile; then \
+			echo "  • Reusing existing Xcode project and CocoaPods install..."; \
+		else \
+			echo "  • Creating build directory..." && \
+			rm -rf build && mkdir -p build && \
+			touch build/.gdignore && \
+			echo "  • Generating Xcode project via XcodeGen..." && \
+			xcodegen generate -s project.yml -p build/ && \
+			echo "  • Installing CocoaPods..." && \
+			cp Podfile build/ && \
+			if [ "$(POD_REPO_UPDATE)" = "1" ]; then \
+				pod install --repo-update --project-directory=build; \
+			else \
+				pod install --project-directory=build; \
+			fi; \
+		fi)
 	@echo ""
 	@echo "====================================================================="
 	@echo "✓ Apple RevenueCat UI module setup complete!"
@@ -352,11 +391,10 @@ build-apple-ui: check-versions setup-sdk-ui setup-apple-ui
 		done && \
 		echo "    - Cleaning temporary build artifacts..." && \
 		rm -rf bin && \
-		rm -rf build && \
 		echo "  • Copying .gdip file to output..." && \
 		cp revenue_cat_ui.gdip $(IOS_PLUGINS_DIR)/$(APPLE_UI_MODULE)/ && \
-		echo "  • Copying RevenueCatUI SDK frameworks..." && \
-		cp -a $(REVENUECAT_UI_SDK_DIR)/*.xcframework $(IOS_PLUGINS_DIR)/$(APPLE_UI_MODULE)/ && \
+		echo "  • Copying slim iOS RevenueCatUI SDK slices..." && \
+		python3 $(ROOT_DIR)/scripts/slim_xcframework.py $(REVENUECAT_UI_SDK_DIR)/RevenueCatUI.xcframework $(IOS_PLUGINS_DIR)/$(APPLE_UI_MODULE)/RevenueCatUI.xcframework && \
 		echo "  ✓ RevenueCat UI module build complete (Debug + Release)" \
 	)
 	@echo ""
