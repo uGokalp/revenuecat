@@ -482,13 +482,11 @@ package:
 	@echo "→ Copying addons..."
 	@cp -a addons godotx_revenue_cat/
 	@echo "→ Copying iOS plugin..."
-	@cp -a ios godotx_revenue_cat/
+	@mkdir -p godotx_revenue_cat/ios/plugins
+	@cp -a ios/plugins/revenue_cat godotx_revenue_cat/ios/plugins/
 	@echo "→ Copying Android plugin..."
 	@mkdir -p godotx_revenue_cat/android
 	@cp -a android/revenue_cat godotx_revenue_cat/android/
-	@if [ -d android/revenue_cat_ui ]; then \
-		cp -a android/revenue_cat_ui godotx_revenue_cat/android/; \
-	fi
 	@echo "→ Copying license and readme..."
 	@cp -a LICENSE godotx_revenue_cat/addons/godotx_revenue_cat/
 	@cp -a README.md godotx_revenue_cat/addons/godotx_revenue_cat/

@@ -157,6 +157,32 @@ def check() -> int:
             f"{feature.group(1) if feature else '<missing>'} != {versions['GODOT_PROJECT_FEATURE']}",
         )
 
+    if versions["REVENUECAT_IOS_VERSION"] != versions["REVENUECAT_IOS_UI_VERSION"]:
+        fail(
+            errors,
+            "REVENUECAT_IOS_VERSION "
+            f"{versions['REVENUECAT_IOS_VERSION']!r} != REVENUECAT_IOS_UI_VERSION "
+            f"{versions['REVENUECAT_IOS_UI_VERSION']!r}",
+        )
+    if versions["REVENUECAT_ANDROID_VERSION"] != versions["REVENUECAT_ANDROID_UI_VERSION"]:
+        fail(
+            errors,
+            "REVENUECAT_ANDROID_VERSION "
+            f"{versions['REVENUECAT_ANDROID_VERSION']!r} != REVENUECAT_ANDROID_UI_VERSION "
+            f"{versions['REVENUECAT_ANDROID_UI_VERSION']!r}",
+        )
+
+    presets = read(ROOT / "export_presets.cfg")
+    for key, expected in (
+        ("revenue_cat/revenue_cat_version", versions["REVENUECAT_ANDROID_VERSION"]),
+        ("revenue_cat/revenue_cat_ui_version", versions["REVENUECAT_ANDROID_UI_VERSION"]),
+    ):
+        match = re.search(rf'^{re.escape(key)}="([^"]+)"', presets, re.M)
+        if not match:
+            fail(errors, f"export_presets.cfg missing {key}")
+        elif match.group(1) != expected:
+            fail(errors, f"export_presets.cfg {key} {match.group(1)!r} != {expected!r}")
+
     if errors:
         print("version pin check failed:")
         for error in errors:

@@ -215,6 +215,7 @@ func _on_present_paywall_pressed():
 	var off_id = paywall_offering_id_edit.text.strip_edges()
 	revenuecat.present_paywall(off_id)
 	log_message("➡️ present_paywall(%s)" % off_id)
+	log_message("   Needs the optional UI plugin: iOS GodotxRevenueCatUI, Android revenue_cat/enable_revenue_cat_ui")
 
 
 func _on_restore_purchases_pressed():

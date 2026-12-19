@@ -73,17 +73,6 @@ static void godotx_revenuecat_ui_present_paywall(const char *offering_id) {
     String offering = offering_id ? String::utf8(offering_id) : String();
     NSString *oid = offering.is_empty() ? nil : @(offering.utf8().get_data());
 
-    RCOfferings *cached = godotx_revenuecat_fresh_offerings();
-    if (cached) {
-        RCOffering *off = oid ? cached.all[oid] : cached.current;
-        if (!off) {
-            godotx_emit_paywall_result("error", "offering_not_found", 0);
-            return;
-        }
-        godotx_revenuecat_ui_present_offering(off);
-        return;
-    }
-
     [[RCPurchases sharedPurchases] getOfferingsWithCompletion:^(RCOfferings *offers, NSError *error) {
         if (error || !offers) {
             dispatch_async(dispatch_get_main_queue(), ^{

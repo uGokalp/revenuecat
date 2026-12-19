@@ -282,6 +282,8 @@ and the same Godot types on iOS and Android:
 revenuecat.present_paywall("default")
 ```
 
+`present_paywall` needs the optional UI plugin. On iOS, enable `GodotxRevenueCatUI` in the export preset. On Android, turn on `revenue_cat/enable_revenue_cat_ui`. The default export stays core-only; without the UI plugin the call emits `paywall_result` with `reason=ui_plugin_absent`. The sample enables the UI plugin so its paywall button can work.
+
 ### Entitlements
 
 ```gdscript
@@ -426,7 +428,7 @@ revenuecat/
 | `login(user_id)` | Authenticate user |
 | `logout()` | Anonymous reset |
 | `is_subscriber()` | Fetches CustomerInfo with the SDK cache-or-fetch policy and emits `subscriber` |
-| `has_entitlement(id)` | Returns `entitlements[id].isActive` from cached CustomerInfo. If the plugin cache is empty it reads the SDK cache when one exists and starts `getCustomerInfo` without blocking |
+| `has_entitlement(id)` | iOS reads the SDK `cachedCustomerInfo`. Android has no synchronous CustomerInfo getter, so the first call starts `getCustomerInfo` and the official answer arrives on `entitlement`. Use `check_entitlement` for the official async path |
 | `present_paywall(offering)` | Shows native UI when the optional UI plugin is enabled; otherwise emits `paywall_result` with `reason=ui_plugin_absent` |
 | `check_entitlement(id)` | Checks entitlement |
 | `restore_purchases` | Retrieves purchases |

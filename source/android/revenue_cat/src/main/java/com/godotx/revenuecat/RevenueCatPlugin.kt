@@ -40,8 +40,6 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
     }
 
     private var currentCustomerInfo: CustomerInfo? = null
-    private var cachedCustomerInfoDict: Dictionary? = null
-    private var cachedCustomerInfoDictSource: CustomerInfo? = null
 
     override fun getPluginName(): String {
         return "GodotxRevenueCat"
@@ -100,13 +98,11 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
     }
 
     private fun customerInfoDict(info: CustomerInfo?): Dictionary {
-        if (info != null && info === cachedCustomerInfoDictSource && cachedCustomerInfoDict != null) {
-            return cachedCustomerInfoDict!!
-        }
         val d = buildCustomerInfoDict(info)
-        if (info != null) {
-            cachedCustomerInfoDict = d
-            cachedCustomerInfoDictSource = info
+        d["storefront"] = if (Purchases.isConfigured) {
+            Purchases.sharedInstance.storefrontCountryCode ?: ""
+        } else {
+            ""
         }
         return d
     }
@@ -141,11 +137,7 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
             }
         }
         d["request_date"] = unix(info?.requestDate)
-        d["storefront"] = if (Purchases.isConfigured) {
-            Purchases.sharedInstance.storefrontCountryCode ?: ""
-        } else {
-            ""
-        }
+        d["storefront"] = ""
         d["error"] = ""
         d["error_code"] = ""
         return d
@@ -292,12 +284,6 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
             return
         }
 
-        val cached = RevenueCatRuntimeCache.freshProduct(pid)
-        if (cached != null) {
-            startPurchase(a, pid, cached)
-            return
-        }
-
         Purchases.sharedInstance.getProducts(listOf(pid), object : GetStoreProductsCallback {
             override fun onError(error: PurchasesError) {
                 emitOnMain(
@@ -315,7 +301,6 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
                     return
                 }
 
-                RevenueCatRuntimeCache.storeProducts(storeProducts)
                 startPurchase(a, pid, storeProducts.first())
             }
         })
@@ -361,12 +346,6 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
             return
         }
 
-        val cached = RevenueCatRuntimeCache.freshOfferings()
-        if (cached != null) {
-            purchaseCachedPackage(a, cached, offering_id, package_id)
-            return
-        }
-
         Purchases.sharedInstance.getOfferings(object : ReceiveOfferingsCallback {
             override fun onError(error: PurchasesError) {
                 emitOnMain(
@@ -376,13 +355,12 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
             }
 
             override fun onReceived(offerings: Offerings) {
-                RevenueCatRuntimeCache.storeOfferings(offerings)
-                purchaseCachedPackage(a, offerings, offering_id, package_id)
+                purchasePackageFromOfferings(a, offerings, offering_id, package_id)
             }
         })
     }
 
-    private fun purchaseCachedPackage(
+    private fun purchasePackageFromOfferings(
         activity: Activity,
         offerings: Offerings,
         offering_id: String,
@@ -511,7 +489,6 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
                 }
 
                 override fun onReceived(offerings: Offerings) {
-                    RevenueCatRuntimeCache.storeOfferings(offerings)
                     val current = offerings.current
 
                     val result = Dictionary()
@@ -539,9 +516,6 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
             },
 
             onGetStoreProducts = { products ->
-                if (products.isNotEmpty()) {
-                    RevenueCatRuntimeCache.storeProducts(products)
-                }
                 val arr = Array<Any>(products.size) { index -> productDict(products[index]) }
 
                 val result = Dictionary()
@@ -560,6 +534,7 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
 
     @UsedByGodot
     fun login(user_id: String) {
+        currentCustomerInfo = null
         Purchases.sharedInstance.logIn(
             user_id,
             object : LogInCallback {
@@ -588,6 +563,7 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
 
     @UsedByGodot
     fun logout() {
+        currentCustomerInfo = null
         Purchases.sharedInstance.logOut(
             object : ReceiveCustomerInfoCallback {
                 override fun onError(error: PurchasesError) {
@@ -649,27 +625,10 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
 
     @UsedByGodot
     fun has_entitlement(entitlement_id: String): Boolean {
-        val info = currentCustomerInfo
-        if (info == null) {
-            // Official path is getCustomerInfo then isActive. Do not block the Godot thread.
-            // CACHE_ONLY fills the plugin cache when the SDK already has CustomerInfo; the
-            // fetched answer is also delivered on the entitlement signal.
-            Purchases.sharedInstance.getCustomerInfo(
-                CacheFetchPolicy.CACHE_ONLY,
-                object : ReceiveCustomerInfoCallback {
-                    override fun onError(error: PurchasesError) {
-                        check_entitlement(entitlement_id)
-                    }
-
-                    override fun onReceived(customerInfo: CustomerInfo) {
-                        currentCustomerInfo = customerInfo
-                        val ent = customerInfo.entitlements[entitlement_id]
-                        emitOnMain("entitlement", entitlement_id, ent?.isActive == true)
-                    }
-                }
-            )
-            return false
-        }
+        // Official Android SDK has no synchronous CustomerInfo getter.
+        // Call getCustomerInfo and deliver the official answer on the entitlement signal.
+        check_entitlement(entitlement_id)
+        val info = currentCustomerInfo ?: return false
         val ent = info.entitlements[entitlement_id]
         return ent?.isActive == true
     }

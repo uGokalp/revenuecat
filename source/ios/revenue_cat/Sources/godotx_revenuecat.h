@@ -37,9 +37,4 @@ public:
 typedef void (*GodotxRevenueCatPaywallPresenter)(const char *offering_id);
 void godotx_revenuecat_set_paywall_presenter(GodotxRevenueCatPaywallPresenter presenter);
 
-#ifdef __OBJC__
-@class RCOfferings;
-RCOfferings *godotx_revenuecat_fresh_offerings(void);
-#endif
-
 #endif

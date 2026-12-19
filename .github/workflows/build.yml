@@ -47,23 +47,44 @@ jobs:
       - name: Setup SDK
         run: make setup-sdk
 
+      - name: Setup UI SDK
+        run: make setup-sdk-ui
+
       - name: Unsign SDK
         run: make unsign-sdk
 
       - name: Build Android
         run: make build-android
 
+      - name: Build Android UI
+        run: make build-android-ui
+
       - name: Build iOS
         run: make build-apple
 
+      - name: Build iOS UI
+        run: make build-apple-ui
+
       - name: Create package
         run: make package
+
+      - name: Create optional UI artifact
+        run: |
+          mkdir -p godotx_revenue_cat_ui/ios/plugins godotx_revenue_cat_ui/android
+          cp -a ios/plugins/revenue_cat_ui godotx_revenue_cat_ui/ios/plugins/
+          cp -a android/revenue_cat_ui godotx_revenue_cat_ui/android/
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.PACKAGE_NAME }}
           path: ${{ env.PACKAGE_NAME }}/
+
+      - name: Upload optional UI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PACKAGE_NAME }}_ui
+          path: godotx_revenue_cat_ui/
 
       - name: Release
         uses: softprops/action-gh-release@v1
