@@ -6,9 +6,7 @@
 - (void)emit:(const String &)status reason:(const String &)reason entitlements:(int)entitlements {
     Dictionary d;
     d["status"] = status;
-    if (!reason.is_empty()) {
-        d["reason"] = reason;
-    }
+    d["reason"] = reason;
     d["entitlements"] = entitlements;
     GodotxRevenueCat::get_singleton()->emit_signal("paywall_result", d);
 }

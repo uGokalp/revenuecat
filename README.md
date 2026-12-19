@@ -8,12 +8,11 @@
 
 Native RevenueCat integration for Godot Engine with full support for iOS and Android.
 
-> **Fork of [godot-x/revenuecat](https://github.com/godot-x/revenuecat) 2.6.0.** On iOS, the customer info
-> dictionaries also carry the player's non-subscription purchase history (`transactions`, each marked sandbox or
-> production), RevenueCat's server time (`request_date`) and the storefront (`storefront`), so a game can deliver
-> a purchase that completed after its sheet closed (Ask to Buy, an app killed mid-purchase), restore products that
-> have no entitlement, and ignore TestFlight purchases in an App Store install.
-> Releases are tagged `2.6.0-ks.N`.
+> **Fork of [godot-x/revenuecat](https://github.com/godot-x/revenuecat).** Customer info dictionaries carry the
+> official RevenueCat fields plus the player's non-subscription purchase history (`transactions`, each marked
+> sandbox or production), RevenueCat's server time (`request_date`) and the storefront (`storefront`), so a game
+> can deliver a purchase that completed after its sheet closed (Ask to Buy, an app killed mid-purchase), restore
+> products that have no entitlement, and ignore TestFlight purchases in an App Store install.
 
 ## Table of Contents
 
@@ -241,9 +240,12 @@ revenuecat.purchase_package("", "$rc_monthly")
 revenuecat.purchase_package("default", "$rc_annual")
 ```
 
-Both paths emit the same `purchase_result` dictionary, so a single handler serves both. On failure
-`error` is one of the SDK's own messages or `offering_not_found`, `package_not_found`, or
-`activity_null` (Android only, as with `purchase`).
+Both paths emit the same `purchase_result` dictionary, so a single handler serves both. Check
+`cancelled` before `error`. A cancelled purchase sets `cancelled` to `true` and leaves `error` empty.
+On failure `error` is the SDK message or `not_found`, `offering_not_found`, `package_not_found`, or
+`activity_null`. `error_code` is the official RevenueCat code name (`NetworkError`,
+`PurchaseCancelledError`, and the rest) or the same plugin code. `customer_info` is the CustomerInfo
+dictionary from the purchase when the SDK returned one.
 
 ```gdscript
 revenuecat.restore_finished.connect(_on_restore_finished)
@@ -266,9 +268,11 @@ and the same Godot types on iOS and Android:
 | Key | Type | Notes |
 |-----|------|-------|
 | `success` | `bool` | `false` only when the restore itself failed |
-| `restored` | `bool` | `true` when at least one entitlement is active afterwards |
+| `restored` | `bool` | `true` when restore returned purchases, including consumables with no active entitlement |
 | `active_entitlements` | `int` | Count of active entitlements, `0` on failure |
 | `error` | `String` | The SDK's own message, `""` on success |
+| `error_code` | `String` | Official RevenueCat error code name, `""` on success |
+| `customer_info` | `Dictionary` | CustomerInfo after the restore |
 
 ### Show Native Paywall
 
@@ -303,11 +307,22 @@ func _on_customer_info_changed(data: Dictionary):
 |-----|------|-------|
 | `active_entitlements` | `int` | Count of active entitlements, `0` if there are none |
 | `active_ids` | `PackedStringArray` | The active entitlements' identifiers, `[]` if there are none |
-| `transactions` | `Array[Dictionary]` | iOS only (this fork): every non-subscription purchase (consumable, non-consumable, non-renewing), each `{product_id: String, transaction_id: String, purchase_date: int, is_sandbox: bool}`. `transaction_id` is the store's id, the same one `purchase_result` reports; `purchase_date` is unix seconds; `is_sandbox` is true for a sandbox purchase (TestFlight, Xcode), which a production install may still see in the same customer's history |
-| `request_date` | `int` | iOS only (this fork): RevenueCat's server time for this record, unix seconds (`0` without a record) |
-| `storefront` | `String` | iOS only (this fork): the App Store storefront, ISO 3166-1 alpha-3 (`""` until StoreKit reports it) |
+| `entitlements` | `Dictionary` | Every entitlement keyed by id. Each value has `identifier`, `is_active`, `will_renew`, `period_type`, `latest_purchase_date`, `original_purchase_date`, `expiration_date`, `store`, `product_identifier`, `product_plan_identifier`, `is_sandbox`, `unsubscribe_detected_at`, `billing_issue_detected_at`, `ownership_type` |
+| `active_subscriptions` | `PackedStringArray` | Product ids of subscriptions that are still active |
+| `all_purchased_product_identifiers` | `PackedStringArray` | Every product id the customer has purchased |
+| `latest_expiration_date` | `int` | Latest expiration among all products, unix seconds, `0` if none |
+| `first_seen` | `int` | When RevenueCat first saw this customer, unix seconds |
+| `original_app_user_id` | `String` | The original App User Id |
+| `management_url` | `String` | Store URL to manage the active subscription, `""` if none |
+| `original_purchase_date` | `int` | Original app purchase date, unix seconds, `0` if none |
+| `original_application_version` | `String` | iOS original application version, `""` on Android |
+| `transactions` | `Array[Dictionary]` | Every non-subscription purchase (consumable, non-consumable, non-renewing), each `{product_id: String, transaction_id: String, purchase_date: int, is_sandbox: bool}`. `transaction_id` is the store's id, the same one `purchase_result` reports; `purchase_date` is unix seconds; `is_sandbox` is true for a sandbox purchase (TestFlight, Xcode), which a production install may still see in the same customer's history |
+| `request_date` | `int` | RevenueCat's server time for this record, unix seconds (`0` without a record) |
+| `storefront` | `String` | Storefront country, ISO 3166-1 alpha-3 (`""` until the store reports it) |
+| `error` | `String` | Present on `customer_info` fetch results; `""` on success |
+| `error_code` | `String` | Official RevenueCat error code name on fetch failure, `""` on success |
 
-Use `active_ids` to gate on a specific entitlement, and `active_entitlements` only when a count is all you need. When a `get_customer_info()` fetch fails, `customer_info` carries an `error` key with the SDK's own message.
+Use `active_ids` to gate on a specific entitlement, and `active_entitlements` only when a count is all you need. When a `get_customer_info()` fetch fails, `customer_info` carries `error` and `error_code`.
 
 ### Login & Logout
 
@@ -403,11 +418,12 @@ revenuecat/
 | `purchase_package(offering_id, package_id)` | Starts purchase flow for a package (`offering_id` `""` = current offering) |
 | `login(user_id)` | Authenticate user |
 | `logout()` | Anonymous reset |
-| `is_subscriber()` | Returns subscription state |
-| `has_entitlement(id)` | Returns if has entitlement |
+| `is_subscriber()` | Fetches CustomerInfo with the SDK cache-or-fetch policy and emits `subscriber` |
+| `has_entitlement(id)` | Returns `entitlements[id].isActive` from cached CustomerInfo. If the plugin cache is empty it reads the SDK cache when one exists and starts `getCustomerInfo` without blocking |
 | `present_paywall(offering)` | Shows native UI |
 | `check_entitlement(id)` | Checks entitlement |
 | `restore_purchases` | Retrieves purchases |
+| `show_manage_subscriptions()` | Opens the store manage-subscriptions sheet |
 | `set_attributes(attributes)` | Sets customer attributes (string keys and string values only) |
 
 ### Signals

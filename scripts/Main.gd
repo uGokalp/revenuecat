@@ -255,10 +255,10 @@ func _on_customer_info_received(data):
 func _on_purchase_result(data):
 	log_message("🔔 SIGNAL: purchase_result")
 
-	if data.has("error"):
-		log_message("   ❌ Error: %s" % data["error"])
-	elif data.has("cancelled") and data["cancelled"] == true:
+	if data.get("cancelled", false) == true:
 		log_message("   🚫 User cancelled")
+	elif str(data.get("error", "")) != "":
+		log_message("   ❌ Error: %s" % data["error"])
 	else:
 		log_message("   ✅ Purchase OK")
 
