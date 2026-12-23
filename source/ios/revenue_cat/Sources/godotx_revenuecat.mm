@@ -198,8 +198,6 @@ static Dictionary godotx_build_customer_info_dict(RCCustomerInfo *info) {
     d["transactions"] = transactions;
     d["request_date"] = godotx_unix(info.requestDate);
     d["storefront"] = "";
-    d["error"] = "";
-    d["error_code"] = "";
     return d;
 }
 
@@ -350,7 +348,6 @@ void GodotxRevenueCat::initialize(String api_key, String user_id, bool debug) {
 
     [RCPurchases sharedPurchases].delegate = s_delegate;
     godotx_cached_customer_info();
-    get_customer_info();
 }
 
 void GodotxRevenueCat::get_customer_info() {

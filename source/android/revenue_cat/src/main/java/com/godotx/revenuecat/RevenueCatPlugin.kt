@@ -138,8 +138,6 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
         }
         d["request_date"] = unix(info?.requestDate)
         d["storefront"] = ""
-        d["error"] = ""
-        d["error_code"] = ""
         return d
     }
 
@@ -238,8 +236,6 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
                 currentCustomerInfo = customerInfo
                 emitOnMain("customer_info_changed", customerInfoDict(customerInfo))
             }
-
-        get_customer_info()
     }
 
     @UsedByGodot

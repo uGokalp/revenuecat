@@ -13,6 +13,8 @@ Native RevenueCat integration for Godot Engine with full support for iOS and And
 > sandbox or production), RevenueCat's server time (`request_date`) and the storefront (`storefront`), so a game
 > can deliver a purchase that completed after its sheet closed (Ask to Buy, an app killed mid-purchase), restore
 > products that have no entitlement, and ignore TestFlight purchases in an App Store install.
+>
+> **[See everything this fork improves](docs/fork-improvements.md)**
 
 ## Table of Contents
 
@@ -62,16 +64,16 @@ Pins live in [`versions.env`](versions.env). `make check-versions` fails when Ma
 
 ### 1. Installation
 
-#### Option A: Godot Asset Library (Recommended)
+#### Option A: Godot Asset Library (upstream version, without this fork's changes)
 
 1. Open **AssetLib** in Godot Editor
 2. Search for "Godotx RevenueCat"
 3. Click **Download** and **Install**
 4. Or download directly from: https://godotengine.org/asset-library/asset/4493
 
-#### Option B: Manual Installation
+#### Option B: Manual Installation (this fork)
 
-1. **Download the ZIP** from [Releases](https://github.com/godot-x/revenuecat/releases)
+1. **Download the ZIP** for your Godot version (4.8 or 4.7.2) from [Releases](https://github.com/uGokalp/revenuecat/releases)
 
 2. **Extract the ZIP** - it contains 3 folders:
    ```
@@ -323,8 +325,8 @@ func _on_customer_info_changed(data: Dictionary):
 | `transactions` | `Array[Dictionary]` | Every non-subscription purchase (consumable, non-consumable, non-renewing), each `{product_id: String, transaction_id: String, purchase_date: int, is_sandbox: bool}`. `transaction_id` is the store's id, the same one `purchase_result` reports; `purchase_date` is unix seconds; `is_sandbox` is true for a sandbox purchase (TestFlight, Xcode), which a production install may still see in the same customer's history |
 | `request_date` | `int` | RevenueCat's server time for this record, unix seconds (`0` without a record) |
 | `storefront` | `String` | Storefront country, ISO 3166-1 alpha-3 (`""` until the store reports it) |
-| `error` | `String` | Present on `customer_info` fetch results; `""` on success |
-| `error_code` | `String` | Official RevenueCat error code name on fetch failure, `""` on success |
+| `error` | `String` | Only present when a `get_customer_info()` fetch failed |
+| `error_code` | `String` | Official RevenueCat error code name, only present when the fetch failed |
 
 Use `active_ids` to gate on a specific entitlement, and `active_entitlements` only when a count is all you need. When a `get_customer_info()` fetch fails, `customer_info` carries `error` and `error_code`.
 
