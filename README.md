@@ -73,7 +73,7 @@ Pins live in [`versions.env`](versions.env). `make check-versions` fails when Ma
 
 #### Option B: Manual Installation (this fork)
 
-1. **Download the ZIP** for your Godot version (4.8 or 4.7.2) from [Releases](https://github.com/uGokalp/revenuecat/releases)
+1. **Download the ZIP** built for your Godot version from [Releases](https://github.com/uGokalp/revenuecat/releases)
 
 2. **Extract the ZIP** - it contains 3 folders:
    ```

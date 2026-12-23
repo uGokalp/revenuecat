@@ -40,4 +40,4 @@ The app saves less than the paywall UI's 8 MB because the RevenueCat core SDK gr
 
 ## Which ZIP
 
-A native iOS plugin must match the engine it was compiled for. Pick the [release](https://github.com/uGokalp/revenuecat/releases) that names your Godot version: 4.8 or 4.7.2.
+A native iOS plugin must match the engine it was compiled for. Pick the [release](https://github.com/uGokalp/revenuecat/releases) that names your Godot version. 2.7.0-ks.1 is out for Godot 4.7.2; a 4.8 build comes later, or build it from source.
