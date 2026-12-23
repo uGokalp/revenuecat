@@ -1,4 +1,4 @@
-package com.godotx.revenuecat
+package com.godotx.revenuecat.ui
 
 import android.content.Intent
 import android.os.Bundle
@@ -28,7 +28,7 @@ class RCProxyActivity : ComponentActivity(), PaywallResultHandler {
         Purchases.sharedInstance.getOfferings(
             object : ReceiveOfferingsCallback {
                 override fun onError(error: PurchasesError) {
-                    emitBroadcast("error", error.message)
+                    emitBroadcast("error", "fetch_error", 0)
                     finish()
                 }
 
@@ -38,7 +38,7 @@ class RCProxyActivity : ComponentActivity(), PaywallResultHandler {
                         else offerings.current
 
                     if (offering == null) {
-                        emitBroadcast("error", "offering_not_found")
+                        emitBroadcast("error", "offering_not_found", 0)
                         finish()
                         return
                     }
@@ -58,18 +58,27 @@ class RCProxyActivity : ComponentActivity(), PaywallResultHandler {
 
     override fun onActivityResult(result: PaywallResult) {
         when (result) {
-            is PaywallResult.Purchased -> emitBroadcast("purchased")
-            is PaywallResult.Restored -> emitBroadcast("restored")
-            is PaywallResult.Cancelled -> emitBroadcast("cancelled")
-            is PaywallResult.Error -> emitBroadcast("error", result.error.message)
+            is PaywallResult.Purchased -> emitBroadcast(
+                "purchased",
+                "",
+                result.customerInfo.entitlements.active.size
+            )
+            is PaywallResult.Restored -> emitBroadcast(
+                "restored",
+                "",
+                result.customerInfo.entitlements.active.size
+            )
+            is PaywallResult.Cancelled -> emitBroadcast("cancelled", "", 0)
+            is PaywallResult.Error -> emitBroadcast("error", result.error.message, 0)
         }
         finish()
     }
 
-    private fun emitBroadcast(status: String, reason: String = "") {
+    private fun emitBroadcast(status: String, reason: String = "", entitlements: Int = 0) {
         val i = Intent("RC_PAYWALL_RESULT")
         i.putExtra("status", status)
-        if (reason.isNotEmpty()) i.putExtra("reason", reason)
+        i.putExtra("reason", reason)
+        i.putExtra("entitlements", entitlements)
         sendBroadcast(i)
     }
 

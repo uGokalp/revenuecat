@@ -8,12 +8,13 @@
 
 Native RevenueCat integration for Godot Engine with full support for iOS and Android.
 
-> **Fork of [godot-x/revenuecat](https://github.com/godot-x/revenuecat) 2.6.0.** On iOS, the customer info
-> dictionaries also carry the player's non-subscription purchase history (`transactions`, each marked sandbox or
-> production), RevenueCat's server time (`request_date`) and the storefront (`storefront`), so a game can deliver
-> a purchase that completed after its sheet closed (Ask to Buy, an app killed mid-purchase), restore products that
-> have no entitlement, and ignore TestFlight purchases in an App Store install.
-> Releases are tagged `2.6.0-ks.N`.
+> **Fork of [godot-x/revenuecat](https://github.com/godot-x/revenuecat).** Customer info dictionaries carry the
+> official RevenueCat fields plus the player's non-subscription purchase history (`transactions`, each marked
+> sandbox or production), RevenueCat's server time (`request_date`) and the storefront (`storefront`), so a game
+> can deliver a purchase that completed after its sheet closed (Ask to Buy, an app killed mid-purchase), restore
+> products that have no entitlement, and ignore TestFlight purchases in an App Store install.
+>
+> **[See everything this fork improves](docs/fork-improvements.md)**
 
 ## Table of Contents
 
@@ -40,16 +41,21 @@ This project provides a native RevenueCat plugin for Godot, built as a fully int
 - 💰 **Purchases & Subscriptions** – Easily handle consumables, non‑consumables, and subscription products
 - 🧩 **Entitlements & Customer Info** – Query whether a user is premium and access entitlement statuses
 - 📦 **Offerings & Products** – Retrieve RevenueCat products dynamically and build custom paywalls
-- 🧱 **Native Paywall UI** – Show RevenueCat UI using `present_paywall` (iOS + Android)
+- 🧱 **Native Paywall UI** – Optional second plugin. `present_paywall` fails closed unless the UI plugin is enabled
 - 🔑 **User Authentication** – Login, logout, restore purchases and support cross‑platform accounts
 
 ### Version Information
 
+Pins live in [`versions.env`](versions.env). `make check-versions` fails when Makefile, Podfile, Gradle, the export plugin, `plugin.cfg`, or this table disagree with that file.
+
 | Component | Version |
 |-----------|---------|
-| Godot | 4.7‑stable |
-| RevenueCat iOS SDK | 5.81.1 |
-| RevenueCat Android SDK | 10.14.1 |
+| Plugin | 2.7.0 |
+| Godot | 4.8-stable |
+| RevenueCat iOS SDK | 5.114.0 |
+| RevenueCat iOS UI SDK | 5.114.0 |
+| RevenueCat Android SDK | 11.10.1 |
+| RevenueCat Android UI SDK | 11.10.1 |
 | Kotlin | 2.4.10 |
 | Min iOS | 15.0 |
 | Min Android SDK | 24 (Android 7.0) |
@@ -58,16 +64,16 @@ This project provides a native RevenueCat plugin for Godot, built as a fully int
 
 ### 1. Installation
 
-#### Option A: Godot Asset Library (Recommended)
+#### Option A: Godot Asset Library (upstream version, without this fork's changes)
 
 1. Open **AssetLib** in Godot Editor
 2. Search for "Godotx RevenueCat"
 3. Click **Download** and **Install**
 4. Or download directly from: https://godotengine.org/asset-library/asset/4493
 
-#### Option B: Manual Installation
+#### Option B: Manual Installation (this fork)
 
-1. **Download the ZIP** from [Releases](https://github.com/godot-x/revenuecat/releases)
+1. **Download the ZIP** built for your Godot version from [Releases](https://github.com/uGokalp/revenuecat/releases)
 
 2. **Extract the ZIP** - it contains 3 folders:
    ```
@@ -238,9 +244,12 @@ revenuecat.purchase_package("", "$rc_monthly")
 revenuecat.purchase_package("default", "$rc_annual")
 ```
 
-Both paths emit the same `purchase_result` dictionary, so a single handler serves both. On failure
-`error` is one of the SDK's own messages or `offering_not_found`, `package_not_found`, or
-`activity_null` (Android only, as with `purchase`).
+Both paths emit the same `purchase_result` dictionary, so a single handler serves both. Check
+`cancelled` before `error`. A cancelled purchase sets `cancelled` to `true` and leaves `error` empty.
+On failure `error` is the SDK message or `not_found`, `offering_not_found`, `package_not_found`, or
+`activity_null`. `error_code` is the official RevenueCat code name (`NetworkError`,
+`PurchaseCancelledError`, and the rest) or the same plugin code. `customer_info` is the CustomerInfo
+dictionary from the purchase when the SDK returned one.
 
 ```gdscript
 revenuecat.restore_finished.connect(_on_restore_finished)
@@ -263,15 +272,19 @@ and the same Godot types on iOS and Android:
 | Key | Type | Notes |
 |-----|------|-------|
 | `success` | `bool` | `false` only when the restore itself failed |
-| `restored` | `bool` | `true` when at least one entitlement is active afterwards |
+| `restored` | `bool` | `true` when restore returned purchases, including consumables with no active entitlement |
 | `active_entitlements` | `int` | Count of active entitlements, `0` on failure |
 | `error` | `String` | The SDK's own message, `""` on success |
+| `error_code` | `String` | Official RevenueCat error code name, `""` on success |
+| `customer_info` | `Dictionary` | CustomerInfo after the restore |
 
 ### Show Native Paywall
 
 ```gdscript
 revenuecat.present_paywall("default")
 ```
+
+`present_paywall` needs the optional UI plugin. On iOS, enable `GodotxRevenueCatUI` in the export preset. On Android, turn on `revenue_cat/enable_revenue_cat_ui`. The default export stays core-only; without the UI plugin the call emits `paywall_result` with `reason=ui_plugin_absent`. The sample enables the UI plugin so its paywall button can work.
 
 ### Entitlements
 
@@ -300,11 +313,22 @@ func _on_customer_info_changed(data: Dictionary):
 |-----|------|-------|
 | `active_entitlements` | `int` | Count of active entitlements, `0` if there are none |
 | `active_ids` | `PackedStringArray` | The active entitlements' identifiers, `[]` if there are none |
-| `transactions` | `Array[Dictionary]` | iOS only (this fork): every non-subscription purchase (consumable, non-consumable, non-renewing), each `{product_id: String, transaction_id: String, purchase_date: int, is_sandbox: bool}`. `transaction_id` is the store's id, the same one `purchase_result` reports; `purchase_date` is unix seconds; `is_sandbox` is true for a sandbox purchase (TestFlight, Xcode), which a production install may still see in the same customer's history |
-| `request_date` | `int` | iOS only (this fork): RevenueCat's server time for this record, unix seconds (`0` without a record) |
-| `storefront` | `String` | iOS only (this fork): the App Store storefront, ISO 3166-1 alpha-3 (`""` until StoreKit reports it) |
+| `entitlements` | `Dictionary` | Every entitlement keyed by id. Each value has `identifier`, `is_active`, `will_renew`, `period_type`, `latest_purchase_date`, `original_purchase_date`, `expiration_date`, `store`, `product_identifier`, `product_plan_identifier`, `is_sandbox`, `unsubscribe_detected_at`, `billing_issue_detected_at`, `ownership_type` |
+| `active_subscriptions` | `PackedStringArray` | Product ids of subscriptions that are still active |
+| `all_purchased_product_identifiers` | `PackedStringArray` | Every product id the customer has purchased |
+| `latest_expiration_date` | `int` | Latest expiration among all products, unix seconds, `0` if none |
+| `first_seen` | `int` | When RevenueCat first saw this customer, unix seconds |
+| `original_app_user_id` | `String` | The original App User Id |
+| `management_url` | `String` | Store URL to manage the active subscription, `""` if none |
+| `original_purchase_date` | `int` | Original app purchase date, unix seconds, `0` if none |
+| `original_application_version` | `String` | iOS original application version, `""` on Android |
+| `transactions` | `Array[Dictionary]` | Every non-subscription purchase (consumable, non-consumable, non-renewing), each `{product_id: String, transaction_id: String, purchase_date: int, is_sandbox: bool}`. `transaction_id` is the store's id, the same one `purchase_result` reports; `purchase_date` is unix seconds; `is_sandbox` is true for a sandbox purchase (TestFlight, Xcode), which a production install may still see in the same customer's history |
+| `request_date` | `int` | RevenueCat's server time for this record, unix seconds (`0` without a record) |
+| `storefront` | `String` | Storefront country, ISO 3166-1 alpha-3 (`""` until the store reports it) |
+| `error` | `String` | Only present when a `get_customer_info()` fetch failed |
+| `error_code` | `String` | Official RevenueCat error code name, only present when the fetch failed |
 
-Use `active_ids` to gate on a specific entitlement, and `active_entitlements` only when a count is all you need. When a `get_customer_info()` fetch fails, `customer_info` carries an `error` key with the SDK's own message.
+Use `active_ids` to gate on a specific entitlement, and `active_entitlements` only when a count is all you need. When a `get_customer_info()` fetch fails, `customer_info` carries `error` and `error_code`.
 
 ### Login & Logout
 
@@ -364,8 +388,11 @@ By default, R8 minification is **disabled** in release builds. If you want to en
 ```bash
 make setup               # Downloads SDKs & prepares build
 make build-all           # Builds everything
-make build-apple         # Build only iOS
-make build-android       # Build only Android
+make build-apple         # Build only iOS core
+make build-apple-ui      # Build optional iOS paywall UI
+make build-android       # Build only Android core
+make build-android-ui    # Build optional Android paywall UI
+make restore-full-ios-sdk # Copy full RevenueCat xcframeworks if a build needs every slice
 make clean               # Full cleanup
 ```
 
@@ -381,8 +408,10 @@ revenuecat/
 │   ├── ios/
 │   └── android/
 │
-├── ios/plugins/                  # Built output (.xcframework)
-├── android/                      # Built output (.aar)
+├── ios/plugins/revenue_cat/      # Core iOS plugin, embeds RevenueCat only
+├── ios/plugins/revenue_cat_ui/   # Optional native paywall UI plugin
+├── android/revenue_cat/          # Core Android plugin
+├── android/revenue_cat_ui/       # Optional native paywall UI plugin
 └── scenes/Main.tscn              # Test scene
 ```
 
@@ -400,11 +429,12 @@ revenuecat/
 | `purchase_package(offering_id, package_id)` | Starts purchase flow for a package (`offering_id` `""` = current offering) |
 | `login(user_id)` | Authenticate user |
 | `logout()` | Anonymous reset |
-| `is_subscriber()` | Returns subscription state |
-| `has_entitlement(id)` | Returns if has entitlement |
-| `present_paywall(offering)` | Shows native UI |
+| `is_subscriber()` | Fetches CustomerInfo with the SDK cache-or-fetch policy and emits `subscriber` |
+| `has_entitlement(id)` | iOS reads the SDK `cachedCustomerInfo`. Android has no synchronous CustomerInfo getter, so the first call starts `getCustomerInfo` and the official answer arrives on `entitlement`. Use `check_entitlement` for the official async path |
+| `present_paywall(offering)` | Shows native UI when the optional UI plugin is enabled; otherwise emits `paywall_result` with `reason=ui_plugin_absent` |
 | `check_entitlement(id)` | Checks entitlement |
 | `restore_purchases` | Retrieves purchases |
+| `show_manage_subscriptions()` | Opens the store manage-subscriptions sheet |
 | `set_attributes(attributes)` | Sets customer attributes (string keys and string values only) |
 
 ### Signals

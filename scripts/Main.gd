@@ -215,6 +215,7 @@ func _on_present_paywall_pressed():
 	var off_id = paywall_offering_id_edit.text.strip_edges()
 	revenuecat.present_paywall(off_id)
 	log_message("➡️ present_paywall(%s)" % off_id)
+	log_message("   Needs the optional UI plugin: iOS GodotxRevenueCatUI, Android revenue_cat/enable_revenue_cat_ui")
 
 
 func _on_restore_purchases_pressed():
@@ -255,10 +256,10 @@ func _on_customer_info_received(data):
 func _on_purchase_result(data):
 	log_message("🔔 SIGNAL: purchase_result")
 
-	if data.has("error"):
-		log_message("   ❌ Error: %s" % data["error"])
-	elif data.has("cancelled") and data["cancelled"] == true:
+	if data.get("cancelled", false) == true:
 		log_message("   🚫 User cancelled")
+	elif str(data.get("error", "")) != "":
+		log_message("   ❌ Error: %s" % data["error"])
 	else:
 		log_message("   ✅ Purchase OK")
 

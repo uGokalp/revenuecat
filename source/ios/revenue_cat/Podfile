@@ -1,9 +1,39 @@
+require 'pathname'
+
 platform :ios, '15.0'
 use_frameworks!
 
+def versions_env
+  dir = Pathname.new(__dir__)
+  6.times do
+    candidate = dir + 'versions.env'
+    return candidate if candidate.file?
+    parent = dir.parent
+    break if parent == dir
+    dir = parent
+  end
+  raise 'versions.env not found'
+end
+
+def read_versions
+  values = {}
+  versions_env.readlines.each do |raw|
+    line = raw.strip
+    next if line.empty? || line.start_with?('#')
+    key, value = line.split('=', 2)
+    values[key] = value
+  end
+  values
+end
+
+versions = read_versions
+revenuecat_ios = versions.fetch('REVENUECAT_IOS_VERSION')
+# CocoaPods trunk stopped publishing after 5.99.2. The GitHub tag still ships
+# RevenueCat.podspec and RevenueCatUI.podspec for the pinned version.
+revenuecat_git = 'https://github.com/RevenueCat/purchases-ios.git'
+
 target 'GodotxRevenueCat' do
- pod 'RevenueCat', '5.81.1'
- pod 'RevenueCatUI', '5.81.1'
+ pod 'RevenueCat', :git => revenuecat_git, :tag => revenuecat_ios
 end
 
 post_install do |installer|
@@ -14,4 +44,3 @@ post_install do |installer|
     end
   end
 end
-

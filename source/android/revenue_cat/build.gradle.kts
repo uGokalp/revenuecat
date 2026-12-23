@@ -3,6 +3,27 @@ plugins {
     id("org.jetbrains.kotlin.android") version "2.4.10"
 }
 
+fun loadVersionsEnv(): Map<String, String> {
+    val candidates = listOf(
+        rootDir.resolve("../../../versions.env"),
+        rootDir.resolve("versions.env"),
+    )
+    val file = candidates.map { it.normalize() }.firstOrNull { it.isFile }
+        ?: error("versions.env not found from ${rootDir}")
+    return file.readLines()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("#") }
+        .associate { line ->
+            val idx = line.indexOf('=')
+            require(idx > 0) { "versions.env: expected KEY=VALUE, got $line" }
+            line.substring(0, idx).trim() to line.substring(idx + 1).trim()
+        }
+}
+
+val versions = loadVersionsEnv()
+val godotMavenVersion = versions.getValue("GODOT_MAVEN_VERSION")
+val revenueCatAndroidVersion = versions.getValue("REVENUECAT_ANDROID_VERSION")
+
 android {
     namespace = "com.godotx.revenuecat"
     compileSdk = 35
@@ -31,10 +52,8 @@ android {
 }
 
 dependencies {
-    compileOnly("org.godotengine:godot:4.7.0.stable")
+    compileOnly("org.godotengine:godot:$godotMavenVersion")
 
-    // RevenueCat
-    implementation("com.revenuecat.purchases:purchases:10.14.1")
-    implementation("com.revenuecat.purchases:purchases-ui:10.14.1")
-    implementation("androidx.appcompat:appcompat:1.7.1")
+    // RevenueCat core only. Native paywall UI lives in revenue_cat_ui.
+    implementation("com.revenuecat.purchases:purchases:$revenueCatAndroidVersion")
 }
